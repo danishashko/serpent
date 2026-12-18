@@ -27,6 +27,14 @@ const CLEAN = `<!doctype html><html lang="en"><head><title>Page</title>
 <meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body><h1>Heading</h1><p>Text</p></body></html>`;
 
+it('matches literal label references with punctuation in the ID', () => {
+  const page = '<label for="a[1].x">Name</label><input id="a[1].x">' +
+    '<span id="a:b[2]">Send</span><button aria-labelledby="a:b[2]"></button>';
+  expect(ids(page)).not.toContain('input-label');
+  expect(ids(page)).not.toContain('button-name');
+  expect(ids(page.replace('id="a:b[2]"', 'id="other"'))).toContain('button-name');
+});
+
 describe('clean document', () => {
   it('reports no violations and scores 100', () => {
     const result = audit(CLEAN);

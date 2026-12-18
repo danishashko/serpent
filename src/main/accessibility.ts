@@ -66,7 +66,7 @@ function hasAccessibleName($: CheerioAPI, el: Element): boolean {
   if (labelledBy !== '') {
     // Any one of the referenced ids resolving is enough.
     for (const ref of labelledBy.split(/\s+/)) {
-      if (ref && $(`#${CSS_ESCAPE(ref)}`).length > 0) return true;
+      if (ref && $('[id]').is((_i, node) => node.attribs.id === ref)) return true;
     }
   }
   // An image with alt text inside a link/button names the control.
@@ -75,12 +75,6 @@ function hasAccessibleName($: CheerioAPI, el: Element): boolean {
   // So does an <svg><title>.
   if ($el.find('svg > title').filter((_i, t) => $(t).text().trim() !== '').length > 0) return true;
   return false;
-}
-
-// cheerio's selector engine chokes on ids containing CSS metacharacters. Ids
-// like "field.name" are legal HTML, so escape before interpolating.
-function CSS_ESCAPE(value: string): string {
-  return value.replace(/[^a-zA-Z0-9_-]/g, (ch) => `\\${ch}`);
 }
 
 // BCP-47-ish: a 2-3 letter primary subtag, optional well-formed subtags.
@@ -107,6 +101,8 @@ export const RULES: Rule[] = [
     help: 'Every form control needs a programmatic label — a <label for>, aria-label, or aria-labelledby.',
     check: ($) => {
       const out: string[] = [];
+      // Keep page-supplied IDs out of CSS selectors.
+      const labels = new Set($('label[for]').map((_i, node) => node.attribs.for).get());
       $('input, select, textarea').each((_i, el) => {
         const $el = $(el);
         const type = ($el.attr('type') ?? '').toLowerCase();
@@ -115,7 +111,7 @@ export const RULES: Rule[] = [
         if (($el.attr('aria-labelledby') ?? '').trim() !== '') return;
         if (($el.attr('title') ?? '').trim() !== '') return;
         const id = $el.attr('id');
-        if (id && $(`label[for="${CSS_ESCAPE(id)}"]`).length > 0) return;
+        if (id && labels.has(id)) return;
         // A control wrapped in its own <label> is labelled implicitly.
         if ($el.parents('label').length > 0) return;
         out.push(describe($, el));
