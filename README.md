@@ -2,7 +2,7 @@
 
 Find broken links, follow redirects and see which pages search engines can index. Serpent runs on Windows, macOS and Linux. Start a local crawl without an account or API key.
 
-[**Download Serpent**](https://github.com/danishashko/serpent/releases/latest) · [Build from source](#run-from-source) · [CLI](#run-serpent-from-a-terminal) · [MCP server](#mcp-server) · [MIT license](LICENSE)
+[**Download Serpent**](https://github.com/danishashko/serpent/releases/latest) · [Build from source](#run-from-source) · [npm CLI](https://www.npmjs.com/package/serpent-seo) · [MCP server](#mcp-server) · [MIT license](LICENSE)
 
 ![Serpent in dark mode showing 18 sample pages sorted by status, with two 404s and one redirect](docs/crawl-overview.png)
 
@@ -228,10 +228,11 @@ See [From a 404 to a fix](#from-a-404-to-a-fix) for a first crawl.
 The [Serpent SEO CLI](cli/README.md) requires Node.js 22.14 or later. It uses the same crawler and issue checks as the desktop app. Each run stores data in memory and leaves your desktop history alone.
 
 ```sh
-npm run build:cli
-node cli/dist/index.cjs crawl https://example.com --max-urls 25 --output pages.csv
-node cli/dist/index.cjs audit https://example.com --fail-on critical --output audit.json
+npx serpent-seo crawl https://example.com --max-urls 25 --output pages.csv
+npx serpent-seo audit https://example.com --fail-on critical --output audit.json
 ```
+
+For a local build, run `npm run build:cli` after installing the repository dependencies. Replace `npx serpent-seo` with `node cli/dist/index.cjs`.
 
 Use `--json` for machine-readable output. The audit exits with code 2 when it reaches the selected severity. Use `--js-render` with an installed Chrome or Edge browser for JavaScript pages.
 

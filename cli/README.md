@@ -4,19 +4,9 @@ Run a technical SEO audit from your terminal or CI. Serpent crawls a site, check
 
 Requires Node.js 22.14 or later. The CLI is free and open source. You can run it without a desktop installation or an API key.
 
-## Run from source
-
-Build the CLI in a clean checkout of [Serpent](https://github.com/danishashko/serpent).
-
-```sh
-npm ci --ignore-scripts
-npm run build:cli
-node cli/dist/index.cjs --help
-```
-
-For a source build, replace `npx serpent-seo` in each example with `node cli/dist/index.cjs`. To install the package locally, run `npm pack ./cli` and install the resulting archive in your project. The examples below assume a local installation.
-
 ## Start with a small crawl
+
+Run [serpent-seo](https://www.npmjs.com/package/serpent-seo) directly with npx.
 
 ```sh
 npx serpent-seo crawl https://example.com --max-urls 25
@@ -46,7 +36,7 @@ Use `--output report.json` to save JSON alongside the terminal summary. Create t
 Install the CLI in your project and commit the lockfile to keep runs reproducible.
 
 ```sh
-npm install --save-dev ./serpent-seo-1.0.0.tgz
+npm install --save-dev serpent-seo
 npx serpent-seo audit https://example.com --max-urls 100 --no-link-checks --fail-on critical --output audit.json
 ```
 
@@ -74,6 +64,18 @@ Use `--fail-on warning` to include warnings and critical issues. Without a thres
 | `--help` or `--version` | Show usage or the installed version. |
 
 The crawler follows links on the seed origin and respects robots.txt by default. The URL limit counts queued pages. Redirects, browser resources and post-crawl checks can send additional requests. Serpent keeps crawl data in memory until the process ends. Each run is independent of your desktop history.
+
+## Run from source
+
+Build the CLI in a clean checkout of [Serpent](https://github.com/danishashko/serpent).
+
+```sh
+npm ci --ignore-scripts
+npm run build:cli
+node cli/dist/index.cjs --help
+```
+
+For a source build, replace `npx serpent-seo` in each example with `node cli/dist/index.cjs`. To install the package locally, run `npm pack ./cli` and install the resulting archive in your project.
 
 ## License
 
