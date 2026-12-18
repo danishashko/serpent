@@ -1,3 +1,4 @@
+import { validateLimits } from "../../types/crawl-options";
 import React, { useState, useEffect, useRef } from "react";
 import {
   CrawlConfig as CrawlConfigType,
@@ -159,6 +160,12 @@ export default function CrawlConfig({
       };
     }
 
+    try {
+      validateLimits(finalConfig.maxUrls, finalConfig.maxDepth);
+    } catch (err) {
+      showToast((err as Error).message, "error");
+      return;
+    }
     setIsStarting(true);
     try {
       const result = await window.api.crawlStart(finalConfig);
@@ -205,7 +212,7 @@ export default function CrawlConfig({
       }}
     >
       {/* Only the form scrolls — the action bar below stays pinned. */}
-      <div
+      <div className="crawl-fields"
         style={{
           flex: 1,
           overflowY: "auto",
@@ -226,15 +233,15 @@ export default function CrawlConfig({
             letterSpacing: "0.06em",
           }}
         >
-          Mode
+          Input method
         </label>
         <div style={{ display: "flex", gap: 6 }}>
           {(
             [
-              { id: "spider", label: "🕷 Spider" },
-              { id: "list", label: "📋 Paste" },
-              { id: "clipboard", label: "📎 Clipboard" },
-              { id: "sitemap", label: "🗺 Sitemap" },
+              { id: "spider", label: "Spider" },
+              { id: "list", label: "Paste" },
+              { id: "clipboard", label: "Clipboard" },
+              { id: "sitemap", label: "Sitemap" },
             ] as { id: InputMode; label: string }[]
           ).map(({ id, label }) => (
             <button
@@ -244,12 +251,12 @@ export default function CrawlConfig({
                 flex: 1,
                 background:
                   inputMode === id
-                    ? "var(--accent-blue)"
+                    ? "var(--tint-green)"
                     : "var(--bg-secondary)",
-                color: inputMode === id ? "var(--on-accent-blue)" : "var(--text-secondary)",
+                color: inputMode === id ? "var(--accent-green)" : "var(--text-secondary)",
                 border:
                   "1px solid " +
-                  (inputMode === id ? "var(--accent-blue)" : "var(--border)"),
+                  (inputMode === id ? "var(--accent-green)" : "var(--border)"),
                 borderRadius: 6,
                 padding: "5px 0",
                 fontSize: 11,
@@ -268,8 +275,8 @@ export default function CrawlConfig({
 
       {inputMode === "spider" ? (
         <div>
-          <label className="label">Seed URL</label>
-          <input
+          <label className="label" htmlFor="seed-url">Seed URL</label>
+          <input id="seed-url"
             className="input"
             type="url"
             placeholder="https://example.com"
@@ -338,7 +345,7 @@ export default function CrawlConfig({
             onClick={handlePasteClipboard}
             disabled={busy}
           >
-            📎 Paste from Clipboard
+            Paste from Clipboard
           </button>
           {listUrls && (
             <textarea
@@ -409,7 +416,7 @@ export default function CrawlConfig({
       {/* Engine toggle */}
       <div>
         <label className="label" style={{ marginBottom: 6 }}>
-          Crawl Engine
+          Crawl engine
         </label>
         <div style={{ display: "flex", gap: 6 }}>
           {(["local", "brightdata", "brightdata-browser"] as CrawlEngine[]).map(
@@ -428,10 +435,10 @@ export default function CrawlConfig({
                     : "var(--tint-orange)";
               const label =
                 e === "local"
-                  ? "🔧 Local"
+                  ? "Local"
                   : e === "brightdata-browser"
-                    ? "🌐 JS Browser"
-                    : "☁️ Web Unlocker";
+                    ? "JS Browser"
+                    : "Web Unlocker";
               return (
                 <button
                   key={e}
@@ -477,7 +484,7 @@ export default function CrawlConfig({
         )}
         {config.engine === "local" && (
           <p style={{ fontSize: 10, color: "var(--text-muted)", marginTop: 4 }}>
-            Free · May fail on JS-heavy / bot-protected sites
+            Free on this device. No API key required.
           </p>
         )}
       </div>
@@ -619,6 +626,7 @@ export default function CrawlConfig({
         </div>
       </div>
 
+      <details className="crawl-extras"><summary>Robots, rendering and extraction rules</summary>
       {/* Custom robots.txt + tester */}
       {config.respectRobots && (
         <CustomRobotsSection
@@ -764,6 +772,7 @@ export default function CrawlConfig({
         </button>
       </div>
 
+      </details>
       {/* Advanced crawl behavior */}
       <AdvancedSection config={config} set={set} setFn={setFn} busy={busy} />
       </div>
@@ -777,7 +786,7 @@ export default function CrawlConfig({
             onClick={handleStart}
             disabled={isStarting}
           >
-            {isStarting ? "⏳ Starting…" : "▶ Start Crawl"}
+            {isStarting ? "Starting…" : "Start Crawl"}
           </button>
         ) : (
           <>
@@ -882,7 +891,7 @@ function AdvancedSection({
           letterSpacing: "0.06em",
         }}
       >
-        ⚙ Advanced
+        Advanced
       </summary>
       <div
         style={{

@@ -4,15 +4,15 @@ test.describe('App launch', () => {
   test('window opens and renders the Serpent shell', async ({ window }) => {
     await expect(window).toHaveTitle(/Serpent|Vite/i);
 
-    // Branding visible in title bar
-    await expect(window.getByText('🐍 Serpent')).toBeVisible();
+    await expect(window.locator('.serpent-mark')).toHaveText('Serpent');
+    await expect(window.locator('.serpent-mark')).toBeVisible();
 
     // Default view = Crawl, primary CTA visible
     await expect(window.getByRole('button', { name: /Start Crawl/i })).toBeVisible();
 
-    // Nav has Crawl + Settings (icon-prefixed labels distinguish from CTA)
-    await expect(window.getByRole('button', { name: '🔍 Crawl' })).toBeVisible();
-    await expect(window.getByRole('button', { name: '⚙️ Settings' })).toBeVisible();
+    // Nav has Crawl + Settings (exact labels distinguish navigation from the start button)
+    await expect(window.getByRole('button', { name: 'Crawl', exact: true })).toBeVisible();
+    await expect(window.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
   });
 
   test('preload exposes the api surface', async ({ window }) => {

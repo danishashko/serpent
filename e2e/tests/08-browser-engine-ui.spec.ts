@@ -19,7 +19,7 @@ test.describe('Bright Data Browser API engine — UI-driven QA', () => {
     await expect(window.locator('text=Serpent').first()).toBeVisible();
 
     // The new engine button.
-    const browserEngineBtn = window.getByRole('button', { name: '🌐 JS Browser' });
+    const browserEngineBtn = window.getByRole('button', { name: 'JS Browser', exact: true });
     await expect(browserEngineBtn).toBeVisible({ timeout: 10_000 });
 
     // Selecting it reveals the browser-specific cost note + cost limit field.
@@ -28,18 +28,18 @@ test.describe('Bright Data Browser API engine — UI-driven QA', () => {
     await expect(window.locator('text=Cost Limit ($)')).toBeVisible();
 
     // The other engines are still present.
-    await expect(window.getByRole('button', { name: '🔧 Local' })).toBeVisible();
-    await expect(window.getByRole('button', { name: '☁️ Web Unlocker' })).toBeVisible();
+    await expect(window.getByRole('button', { name: 'Local', exact: true })).toBeVisible();
+    await expect(window.getByRole('button', { name: 'Web Unlocker', exact: true })).toBeVisible();
   });
 
   test('Settings: Browser API credentials persist and Test Connection round-trips', async ({ window }) => {
     test.setTimeout(90_000);
 
-    await window.getByRole('button', { name: '⚙️ Settings' }).click();
+    await window.getByRole('button', { name: 'Settings', exact: true }).click();
 
     // Section heading + credentials field render.
     await expect(window.locator('text=Bright Data Browser API (JS rendering)')).toBeVisible({ timeout: 10_000 });
-    const authInput = window.getByPlaceholder(/brd-customer/);
+    const authInput = window.getByPlaceholder('scraping_browser1', { exact: true });
     await expect(authInput).toBeVisible();
 
     // Enter dummy USER:PASS credentials.

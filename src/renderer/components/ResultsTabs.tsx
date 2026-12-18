@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
-import { PageData, LinkData, ImageData, SerpResultRow, RedirectData, HreflangData, CustomExtractionResult, IssueSeverity, IssueRecommendation, CrawlDiff, CrawlRecord, GEOScore, PerformanceScore, ReportConfig, DiscoverResult, ContentGap, PsiScore, UncrawlableReason, UNCRAWLABLE_REASON_LABELS, LlmsTxtResult, PluginInfo, isMissingAlt } from '../../types/index';
+import { PageData, LinkData, ImageData, SerpResultRow, RedirectData, HreflangData, CustomExtractionResult, IssueSeverity, IssueRecommendation, CrawlDiff, CrawlRecord, GEOScore, PerformanceScore, ReportConfig, DiscoverResult, ContentGap, PsiScore, UncrawlableReason, UNCRAWLABLE_REASON_LABELS, LlmsTxtResult, PluginInfo, isMissingAlt, isHtmlPage } from '../../types/index';
 import CrawlComparison from './CrawlComparison';
 import SiteMap from './SiteMap';
 import ExportModal from './ExportModal';
@@ -177,6 +177,17 @@ const severityColor = (severity: IssueSeverity): string => {
 // the set, or export to CSV for the full data.
 const MAX_RENDER_ROWS = 1000;
 
+function canAuditContent(page: PageData) {
+  return page.statusCode === 200 && isHtmlPage(page);
+}
+
+function responseGroup(code?: number | null) {
+  if (!code || code < 200) return 'offline';
+  if (code < 300) return 'ok';
+  if (code < 400) return 'redirect';
+  return 'failed';
+}
+
 export default function ResultsTabs({ pages, links, images, serpResults, redirects, hreflang, duplicates, customExtracts, geoScores, perfScores, crawlId, showToast, onSerpQuery, serpLoading, onGeoScoresUpdate, onPerfScoresUpdate, discoverResults, contentGaps, onDiscoverResultsUpdate, onContentGapsUpdate }: Props): React.ReactElement {
   const [tab, setTab] = useState<Tab>('pages');
   // Plugin tabs: one per .js file in the plugins folder. activePluginId picks
@@ -193,6 +204,19 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
   const [tabFade, setTabFade] = useState({ l: false, r: false });
   const [issueFilter, setIssueFilter] = useState<IssueFilter>('all');
   const [search, setSearch] = useState('');
+  const [allColumns, setAllColumns] = useState(false);
+  const [response, setResponse] = useState('all');
+  useEffect(() => { setResponse('all'); }, [crawlId]);
+  const siteLabel = useMemo(() => {
+    const host = pages[0]?.url.split('/')[2];
+    return pages.every(page => page.url.split('/')[2] === host)
+      ? host || pages[0]?.url : 'Multiple hosts';
+  }, [pages]);
+  const totals = useMemo(() => {
+    const counts: Record<string, number> = { all: pages.length, ok: 0, redirect: 0, failed: 0, offline: 0 };
+    for (const page of pages) counts[responseGroup(page.statusCode)]++;
+    return counts;
+  }, [pages]);
   const [sortKey, setSortKey] = useState<string>('url');
   const [sortAsc, setSortAsc] = useState(true);
   const [geoSortKey, setGeoSortKey] = useState<string>('overallScore');
@@ -241,7 +265,7 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => { el.removeEventListener('scroll', update); ro.disconnect(); };
-  }, []);
+  }, [tab, plugins]);
   const [reportGenerating, setReportGenerating] = useState(false);
   const reportTitle = 'SEO Audit Report';
   const reportCompany = '';
@@ -283,23 +307,24 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
     else { setPerfSortKey(key); setPerfSortAsc(true); }
   };
 
+  const contentPages = useMemo(() => pages.filter(canAuditContent), [pages]);
   const titleCounts = useMemo(() => {
     const m: Record<string, number> = {};
-    pages.forEach(p => { if (p.title) m[p.title] = (m[p.title] ?? 0) + 1; });
+    contentPages.forEach(p => { if (p.title) m[p.title] = (m[p.title] ?? 0) + 1; });
     return m;
-  }, [pages]);
+  }, [contentPages]);
 
   const metaCounts = useMemo(() => {
     const m: Record<string, number> = {};
-    pages.forEach(p => { if (p.metaDescription) m[p.metaDescription] = (m[p.metaDescription] ?? 0) + 1; });
+    contentPages.forEach(p => { if (p.metaDescription) m[p.metaDescription] = (m[p.metaDescription] ?? 0) + 1; });
     return m;
-  }, [pages]);
+  }, [contentPages]);
 
   const h1Counts = useMemo(() => {
     const m: Record<string, number> = {};
-    pages.forEach(p => { if (p.h1) m[p.h1] = (m[p.h1] ?? 0) + 1; });
+    contentPages.forEach(p => { if (p.h1) m[p.h1] = (m[p.h1] ?? 0) + 1; });
     return m;
-  }, [pages]);
+  }, [contentPages]);
 
   const outlinkMap = useMemo(() => {
     const m = new Map<string, number>();
@@ -325,12 +350,19 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
 
   const filteredPages = useMemo(() => {
     let list = [...pages];
+    if (tab === 'pages' && response !== 'all') list = list.filter(p => responseGroup(p.statusCode) === response);
     if (search) {
       const q = search.toLowerCase();
       list = list.filter(p => p.url.toLowerCase().includes(q) || (p.title ?? '').toLowerCase().includes(q));
     }
     if (issueFilter !== 'all' && tab === 'issues') {
+      // Only evaluate page content on successful HTML responses. Status,
+      // URL and transport checks still apply across the whole crawl.
+      const checksContent = !['broken', 'redirect', 'high_crawl_depth', 'no_internal_outlinks',
+        'missing_hsts', 'missing_csp', 'missing_x_frame', 'missing_x_content_type'].includes(issueFilter)
+        && !issueFilter.startsWith('url_');
       list = list.filter(p => {
+        if (checksContent && !canAuditContent(p)) return false;
         switch (issueFilter) {
           case 'missing_title': return !p.title;
           case 'duplicate_title': return !!p.title && (titleCounts[p.title] ?? 0) > 1;
@@ -381,7 +413,7 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
       return sortAsc ? cmp : -cmp;
     });
     return list;
-  }, [pages, search, issueFilter, tab, titleCounts, metaCounts, h1Counts, outlinkMap, sortKey, sortAsc]);
+  }, [pages, search, response, issueFilter, tab, titleCounts, metaCounts, h1Counts, outlinkMap, sortKey, sortAsc]);
 
   const handleGetRec = useCallback(async () => {
     if (!crawlId || issueFilter === 'all' || recLoading) return;
@@ -431,28 +463,28 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
 
   const issueCounts: Record<IssueFilter, number> = useMemo(() => ({
     all: pages.length,
-    missing_title: pages.filter(p => !p.title).length,
-    duplicate_title: pages.filter(p => !!p.title && (titleCounts[p.title] ?? 0) > 1).length,
-    long_title: pages.filter(p => (p.titleLength ?? 0) > 60).length,
-    short_title: pages.filter(p => !!p.title && (p.titleLength ?? 0) < 30).length,
-    missing_meta: pages.filter(p => !p.metaDescription).length,
-    duplicate_meta: pages.filter(p => !!p.metaDescription && (metaCounts[p.metaDescription] ?? 0) > 1).length,
-    long_meta: pages.filter(p => (p.metaDescLength ?? 0) > 155).length,
-    short_meta: pages.filter(p => !!p.metaDescription && (p.metaDescLength ?? 0) < 70).length,
-    missing_h1: pages.filter(p => !p.h1).length,
-    duplicate_h1: pages.filter(p => !!p.h1 && (h1Counts[p.h1] ?? 0) > 1).length,
-    multiple_h1: pages.filter(p => (p.h1Count ?? 0) > 1).length,
-    h1_over_70: pages.filter(p => (p.h1Length ?? 0) > 70).length,
-    missing_h2: pages.filter(p => !p.h2).length,
-    multiple_h2: pages.filter(p => (p.h2Count ?? 0) > 1).length,
-    h2_over_70: pages.filter(p => (p.h2Length ?? 0) > 70).length,
-    same_title_h1: pages.filter(p => !!p.title && !!p.h1 && p.title.trim() === p.h1.trim()).length,
+    missing_title: contentPages.filter(p => !p.title).length,
+    duplicate_title: contentPages.filter(p => !!p.title && (titleCounts[p.title] ?? 0) > 1).length,
+    long_title: contentPages.filter(p => (p.titleLength ?? 0) > 60).length,
+    short_title: contentPages.filter(p => !!p.title && (p.titleLength ?? 0) < 30).length,
+    missing_meta: contentPages.filter(p => !p.metaDescription).length,
+    duplicate_meta: contentPages.filter(p => !!p.metaDescription && (metaCounts[p.metaDescription] ?? 0) > 1).length,
+    long_meta: contentPages.filter(p => (p.metaDescLength ?? 0) > 155).length,
+    short_meta: contentPages.filter(p => !!p.metaDescription && (p.metaDescLength ?? 0) < 70).length,
+    missing_h1: contentPages.filter(p => !p.h1).length,
+    duplicate_h1: contentPages.filter(p => !!p.h1 && (h1Counts[p.h1] ?? 0) > 1).length,
+    multiple_h1: contentPages.filter(p => (p.h1Count ?? 0) > 1).length,
+    h1_over_70: contentPages.filter(p => (p.h1Length ?? 0) > 70).length,
+    missing_h2: contentPages.filter(p => !p.h2).length,
+    multiple_h2: contentPages.filter(p => (p.h2Count ?? 0) > 1).length,
+    h2_over_70: contentPages.filter(p => (p.h2Length ?? 0) > 70).length,
+    same_title_h1: contentPages.filter(p => !!p.title && !!p.h1 && p.title.trim() === p.h1.trim()).length,
     broken: pages.filter(p => (p.statusCode ?? 0) >= 400).length,
     redirect: pages.filter(p => (p.statusCode ?? 0) >= 300 && (p.statusCode ?? 0) < 400).length,
-    noindex: pages.filter(p => !p.isIndexable).length,
-    canonicalized: pages.filter(p => p.isCanonicalized).length,
-    missing_canonical: pages.filter(p => !p.canonicalUrl && p.isIndexable).length,
-    thin_content: pages.filter(p => (p.wordCount ?? 0) < 200).length,
+    noindex: contentPages.filter(p => !p.isIndexable).length,
+    canonicalized: contentPages.filter(p => p.isCanonicalized).length,
+    missing_canonical: contentPages.filter(p => !p.canonicalUrl && p.isIndexable).length,
+    thin_content: contentPages.filter(p => (p.wordCount ?? 0) < 200).length,
     high_crawl_depth: pages.filter(p => p.crawlDepth > 3).length,
     url_over_115: pages.filter(p => p.url.length > 115).length,
     url_uppercase: pages.filter(p => /[A-Z]/.test(p.url.replace(/^https?:\/\/[^/]+/i, ''))).length,
@@ -462,14 +494,14 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
     url_multiple_slashes: pages.filter(p => /\/\//.test(p.url.replace(/^https?:\/\//, ''))).length,
     url_repetitive_path: pages.filter(p => { try { return /(\/.+?)\1/.test(new URL(p.url).pathname); } catch { return false; } }).length,
     no_internal_outlinks: pages.filter(p => (outlinkMap.get(p.url) ?? 0) === 0 && (p.statusCode ?? 0) >= 200 && (p.statusCode ?? 0) < 300).length,
-    missing_og: pages.filter(p => !p.ogTitle && !p.ogDescription && !p.ogImage).length,
-    missing_twitter_card: pages.filter(p => !p.twitterCard).length,
-    missing_schema: pages.filter(p => !p.hasStructuredData).length,
+    missing_og: contentPages.filter(p => !p.ogTitle && !p.ogDescription && !p.ogImage).length,
+    missing_twitter_card: contentPages.filter(p => !p.twitterCard).length,
+    missing_schema: contentPages.filter(p => !p.hasStructuredData).length,
     missing_hsts: pages.filter(p => !p.hasHSTS).length,
     missing_csp: pages.filter(p => !p.hasCSP).length,
     missing_x_frame: pages.filter(p => !p.xFrameOptions).length,
     missing_x_content_type: pages.filter(p => !p.xContentTypeOptions).length,
-  }), [pages, titleCounts, metaCounts, h1Counts, outlinkMap]);
+  }), [pages, contentPages, titleCounts, metaCounts, h1Counts, outlinkMap]);
 
   const totalIssueCount = useMemo(() => {
     return Object.entries(issueCounts).reduce((s, [k, v]) => k === 'all' ? s : s + v, 0);
@@ -681,7 +713,7 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
     </th>
   );
 
-  const tabs: Tab[] = ['pages', 'links', 'images', 'issues_v2', 'issues', 'sitemap', 'semantic', 'phrases', 'redirects', 'hreflang', 'duplicates', 'extractions', 'serp', 'map', 'geo', 'perf', 'competitors', 'content_gaps', 'plugins'];
+  const tabs: Tab[] = ['pages', 'issues_v2', 'links', 'images', 'redirects', 'sitemap', 'issues', 'semantic', 'phrases', 'hreflang', 'duplicates', 'extractions', 'serp', 'map', 'geo', 'perf', 'competitors', 'content_gaps', 'plugins'];
 
   // Label and count are separate so the count can be de-emphasised and the
   // label can stay on one line — the old single string wrapped to 3 rows.
@@ -690,7 +722,7 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
     links: { label: 'Links', count: links.length },
     images: { label: 'Images', count: images.length },
     issues_v2: { label: 'Issues' },
-    issues: { label: 'Issue list', count: totalIssueCount },
+    issues: { label: 'Page checks', count: totalIssueCount },
     sitemap: { label: 'Sitemap' },
     semantic: { label: 'Semantic' },
     phrases: { label: 'Phrases' },
@@ -709,18 +741,28 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
 
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      {/* Row 1 — tabs. Scrolls horizontally; 17 of them will not fit at any
-          sane window width, and sharing a row with the toolbar pushed the
-          export buttons off-screen entirely. */}
-      <div style={{
-        display: 'flex',
-        alignItems: 'stretch',
-        padding: '0 12px',
-        borderBottom: '1px solid var(--border)',
-        flexShrink: 0,
-      }}>
+      {pages.length > 0 && (
+        <section className="response-summary" aria-label="Filter pages by response">
+          <div className="site-heading">
+            <h1>{siteLabel}</h1>
+            <span>HTTP responses</span>
+          </div>
+          <div className="response-cells">
+            {Object.entries({ all: 'All pages', ok: '2xx Success', redirect: '3xx Redirects', failed: '4xx / 5xx Errors', offline: 'No response' }).map(([key, label]) => (
+              <button key={key} className={'response-cell group-' + key} aria-pressed={tab === 'pages' && response === key}
+                onClick={() => { setShowComparison(false); setSearch(''); setTab('pages'); setResponse(key); }}>
+                <span>{label}</span><strong>{totals[key].toLocaleString()}</strong>
+              </button>
+            ))}
+          </div>
+          <div className="response-bar" aria-hidden="true">
+            {['ok', 'redirect', 'failed', 'offline'].map(key => <i key={key} className={'group-' + key} style={{ flex: totals[key] }} />)}
+          </div>
+        </section>
+      )}
+      <div className="report-strip">
         <div ref={stripRef} className={`tab-strip${tabFade.l ? ' fade-l' : ''}${tabFade.r ? ' fade-r' : ''}`} role="tablist">
-          {tabs.map(t => {
+          {tabs.filter((t, index) => index < 6 || t === tab || (t === 'plugins' && plugins.length > 0)).map(t => {
             const active = t === 'plugins' ? tab === t && activePluginId === null : tab === t;
             return (
               <React.Fragment key={t}>
@@ -735,7 +777,7 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
                       data-testid="plugin-tab"
                       title={p.description || p.name}
                       className={`tab${on ? ' active' : ''}`}
-                      onClick={() => { setActivePluginId(p.id); setTab('plugins'); }}
+                      onClick={() => { setActivePluginId(p.id); setShowComparison(false); setTab('plugins'); }}
                     >
                       {p.name}
                     </button>
@@ -745,7 +787,7 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
                   role="tab"
                   aria-selected={active}
                   className={`tab${active ? ' active' : ''}`}
-                  onClick={() => { if (t === 'plugins') setActivePluginId(null); setTab(t); }}
+                  onClick={() => { if (t === 'plugins') setActivePluginId(null); setShowComparison(false); setTab(t); }}
                 >
                   {TAB_META[t].label}
                   {TAB_META[t].count !== undefined && (
@@ -756,10 +798,20 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
             );
           })}
         </div>
+        <select aria-label="All reports" value="" onChange={e => {
+          const selected = e.target.value as Tab;
+          setActivePluginId(null);
+          setShowComparison(false);
+          setTab(selected);
+          requestAnimationFrame(() => stripRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+        }}>
+          <option value="" disabled>All reports</option>
+          {tabs.map(item => <option key={item} value={item}>{TAB_META[item].label}</option>)}
+        </select>
       </div>
 
       {/* Row 2 — filter + actions */}
-      <div style={{
+      <div className="report-actions" hidden={tab === 'pages' && !crawlId && !pages.length} style={{
         display: 'flex',
         alignItems: 'center',
         gap: 8,
@@ -771,20 +823,29 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
           <input
             className="input"
             style={{ width: 220, padding: '3px 8px', fontSize: 12, flexShrink: 0 }}
-            placeholder="Filter…"
+            placeholder={tab === 'pages' ? "Filter by URL or title" : "Filter…"} aria-label="Filter report"
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
         )}
         <div style={{ flex: 1 }} />
         {crawlId && (
-          <div style={{ display: 'flex', gap: 4 }}>
+          <div className="report-tools">
+            {tab === 'pages' && (
+              <button className="btn-ghost" aria-pressed={allColumns} onClick={() => setAllColumns(!allColumns)}>
+                {allColumns ? 'Key columns' : 'All columns'}
+              </button>
+            )}
             <div style={{ position: 'relative' }}>
               <button className="btn-ghost" style={{ fontSize: 12, padding: '3px 10px' }} onClick={async () => {
                 const crawls = await window.api.getCrawls();
+                if (!crawls.some((c: CrawlRecord) => c.id !== crawlId)) {
+                  showToast('Save another crawl to compare results.', 'info');
+                  return;
+                }
                 setCompareCrawls(crawls.filter((c: CrawlRecord) => c.id !== crawlId));
                 setShowCrawlPicker(p => !p);
-              }}>⇄ Compare</button>
+              }}>Compare</button>
               {showCrawlPicker && compareCrawls.length > 0 && (
                 <div style={{ position: 'absolute', top: '100%', right: 0, zIndex: 50, background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: 6, padding: 4, minWidth: 250, maxHeight: 200, overflowY: 'auto' }}>
                   {compareCrawls.map(c => (
@@ -800,41 +861,53 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
                 </div>
               )}
             </div>
-            <button className="btn-ghost" style={{ fontSize: 12, padding: '3px 10px' }} onClick={exportCsv}>
-              ↓ CSV
-            </button>
-            <button className="btn-ghost" style={{ fontSize: 12, padding: '3px 10px' }} onClick={exportJson}>
-              ↓ JSON
-            </button>
-            <button className="btn-ghost" data-testid="export-xlsx" style={{ fontSize: 12, padding: '3px 10px' }} onClick={exportXlsx}>
-              ↓ XLSX
-            </button>
-            <button className="btn-ghost" style={{ fontSize: 12, padding: '3px 10px' }} disabled={!crawlId} onClick={() => setShowExportModal(true)}>
-              ⤓ Bulk Export
-            </button>
-            <button className="btn-ghost" style={{ fontSize: 12, padding: '3px 10px' }} disabled={reportGenerating || !crawlId} onClick={async () => {
-              if (!crawlId) return;
-              setReportGenerating(true);
-              try {
-                const config: ReportConfig = {
-                  crawlId,
-                  title: reportTitle || 'SEO Audit Report',
-                  companyName: reportCompany || undefined,
-                  analystName: undefined,
-                  sections: ['executive_summary', 'technical_issues', 'content_quality', 'performance', 'geo_readiness', 'internal_links', 'structured_data', 'security', 'images'],
-                  brandColor: '#22c55e',
-                };
-                const result = await window.api.reportGeneratePdf({ config, crawlId });
-                if (result.success) showToast(`PDF saved to ${result.filePath}`, 'success');
-                else showToast(result.error || 'PDF failed', 'error');
-              } catch (err) {
-                showToast(String(err), 'error');
-              } finally {
-                setReportGenerating(false);
+            <details className="export-menu" onBlur={e => {
+              if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+            }} onKeyDown={e => {
+              if (e.key === 'Escape') {
+                e.currentTarget.open = false;
+                e.currentTarget.querySelector('summary')?.focus();
               }
             }}>
-              {reportGenerating ? '⏳' : '📄'} PDF
-            </button>
+              <summary>Export</summary>
+              <div onClick={e => { if (e.currentTarget.parentElement instanceof HTMLDetailsElement) e.currentTarget.parentElement.open = false; }}>
+                <button className="btn-ghost" style={{ fontSize: 12, padding: '3px 10px' }} onClick={exportCsv}>
+                  CSV
+                </button>
+                <button className="btn-ghost" style={{ fontSize: 12, padding: '3px 10px' }} onClick={exportJson}>
+                  JSON
+                </button>
+                <button className="btn-ghost" data-testid="export-xlsx" style={{ fontSize: 12, padding: '3px 10px' }} onClick={exportXlsx}>
+                  XLSX
+                </button>
+                <button className="btn-ghost" style={{ fontSize: 12, padding: '3px 10px' }} disabled={!crawlId} onClick={() => setShowExportModal(true)}>
+                  Bulk export
+                </button>
+                <button className="btn-ghost" style={{ fontSize: 12, padding: '3px 10px' }} disabled={reportGenerating || !crawlId} onClick={async () => {
+                  if (!crawlId) return;
+                  setReportGenerating(true);
+                  try {
+                    const config: ReportConfig = {
+                      crawlId,
+                      title: reportTitle || 'SEO Audit Report',
+                      companyName: reportCompany || undefined,
+                      analystName: undefined,
+                      sections: ['executive_summary', 'technical_issues', 'content_quality', 'performance', 'geo_readiness', 'internal_links', 'structured_data', 'security', 'images'],
+                      brandColor: '#22c55e',
+                    };
+                    const result = await window.api.reportGeneratePdf({ config, crawlId });
+                    if (result.success) showToast(`PDF saved to ${result.filePath}`, 'success');
+                    else showToast(result.error || 'PDF failed', 'error');
+                  } catch (err) {
+                    showToast(String(err), 'error');
+                  } finally {
+                    setReportGenerating(false);
+                  }
+                }}>
+                  {reportGenerating ? 'Generating…' : 'PDF report'}
+                </button>
+              </div>
+            </details>
           </div>
         )}
       </div>
@@ -948,8 +1021,22 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
 
       {/* Table area */}
       {!showComparison && <div style={{ flex: 1, overflowY: 'auto' }}>
-        {(tab === 'pages' || tab === 'issues') && (
-          <table className="data-table">
+        {tab === 'pages' && !pages.length && !crawlId && (
+          <div className="first-crawl">
+            <svg width="284" height="132" viewBox="0 0 284 132" fill="none" aria-hidden="true">
+              <path stroke="var(--border)" strokeWidth="2" d="M142 28v60m0-29H49q-8 0-8 8v20m101-28h93q8 0 8 8v20" />
+              {[142,41,142,243].map((x,i) => <g transform={`translate(${x-32},${i ? 85 : 4})`} key={i}>
+                <rect x="1" y="1" width="62" height="38" rx="8" fill="var(--bg-secondary)" stroke={i ? 'var(--border)' : 'var(--accent-green)'} strokeWidth="1.5"/>
+                <circle cx="13" cy="12" r="3" fill={i===3?'var(--accent-orange)':'var(--accent-green)'}/>
+                <path stroke="var(--text-muted)" strokeWidth="2.5" strokeLinecap="round" d="M23 12h26M12 22h39M12 29h26"/>
+              </g>)}
+            </svg>
+            <h1>Start with a website</h1>
+            <p>Enter a seed URL in Crawl setup and choose Start Crawl. Serpent will follow links and group pages by response.</p>
+          </div>
+        )}
+        {((tab === 'pages' && (pages.length > 0 || !!crawlId)) || tab === 'issues') && (
+          <table className={tab === 'pages' && !allColumns ? 'data-table key-columns' : 'data-table'}>
             <thead>
               <tr>
                 <Th label="URL" sortable field="url" />
@@ -985,6 +1072,9 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
               ) : filteredPages.slice(0, MAX_RENDER_ROWS).map(p => {
                 const inlinks = inlinkMap.get(p.url) ?? [];
                 const isExpanded = expandedInlinks === p.url;
+                const missing = canAuditContent(p)
+                  ? <span style={{ color: 'var(--accent-red)', fontSize: 11 }}>MISSING</span>
+                  : '—';
                 return (
                 <React.Fragment key={p.id}>
                 <tr onContextMenu={(e) => { e.preventDefault(); setContextMenu({ x: e.clientX, y: e.clientY, url: p.url }); }}>
@@ -993,13 +1083,11 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
                       {p.url}
                     </a>
                   </td>
-                  <td style={{ color: statusColor(p.statusCode ?? 0), fontWeight: 600 }}>{p.statusCode ?? '—'}</td>
+                  <td><span className={'response-code group-' + responseGroup(p.statusCode)}>{p.statusCode || '—'}</span></td>
                   <td style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {p.title ? (
                       <span title={p.title}>{p.title}</span>
-                    ) : (
-                      <span style={{ color: 'var(--accent-red)', fontSize: 11 }}>MISSING</span>
-                    )}
+                    ) : missing}
                   </td>
                   <td style={{ color: titleLengthColor(p.titleLength ?? 0), fontVariantNumeric: 'tabular-nums' }}>
                     {p.titleLength ?? '—'}
@@ -1010,9 +1098,7 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
                   <td style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {p.metaDescription ? (
                       <span title={p.metaDescription}>{p.metaDescription}</span>
-                    ) : (
-                      <span style={{ color: 'var(--accent-red)', fontSize: 11 }}>MISSING</span>
-                    )}
+                    ) : missing}
                   </td>
                   <td style={{ color: metaLengthColor(p.metaDescLength ?? 0), fontVariantNumeric: 'tabular-nums' }}>
                     {p.metaDescLength ?? '—'}
@@ -1021,7 +1107,7 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
                     {p.metaDescPixelWidth ?? '—'}
                   </td>
                   <td style={{ maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {p.h1 ?? <span style={{ color: 'var(--accent-red)', fontSize: 11 }}>MISSING</span>}
+                    {p.h1 ?? missing}
                   </td>
                   <td style={{ color: headingLengthColor(p.h1Length ?? null), fontVariantNumeric: 'tabular-nums' }}>
                     {p.h1Length ?? '—'}
@@ -1070,7 +1156,7 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
                     {outlinkMap.get(p.url) ?? 0}
                   </td>
                   <td>
-                    {!p.isIndexable ? (
+                    {p.statusCode !== 200 ? '—' : !p.isIndexable ? (
                       <span style={{ color: 'var(--accent-orange)', fontSize: 10, fontWeight: 600 }}>
                         {p.isCanonicalized ? 'CANON' : 'NOINDEX'}
                       </span>
@@ -2062,7 +2148,7 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
       </div>}
 
       {/* Status bar */}
-      <div style={{
+      <div hidden={tab === 'pages' && !pages.length} style={{
         padding: '4px 12px',
         borderTop: '1px solid var(--border)',
         fontSize: 11,
@@ -2073,11 +2159,8 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
       }}>
         {tab === 'pages' || tab === 'issues' ? (
           <>
-            <span>Total: {pages.length}</span>
-            <span style={{ color: 'var(--accent-green)' }}>200: {pages.filter(p => p.statusCode === 200).length}</span>
-            <span style={{ color: 'var(--accent-orange)' }}>3xx: {pages.filter(p => (p.statusCode ?? 0) >= 300 && (p.statusCode ?? 0) < 400).length}</span>
-            <span style={{ color: 'var(--accent-red)' }}>4xx/5xx: {pages.filter(p => (p.statusCode ?? 0) >= 400).length}</span>
-            <span>Noindex: {pages.filter(p => !p.isIndexable).length}</span>
+            <span>{filteredPages.length.toLocaleString()} of {pages.length.toLocaleString()} pages</span>
+            <span>{pages.filter(p => !p.isIndexable).length.toLocaleString()} non-indexable</span>
           </>
         ) : tab === 'links' ? (
           <>
@@ -2168,9 +2251,7 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
             <span style={{ color: 'var(--accent-red)' }}>Broken: {images.filter(i => i.statusCode === 404 || i.statusCode === 410).length}</span>
           </>
         )}
-        {filteredPages.length !== pages.length && tab !== 'links' && tab !== 'images' && (
-          <span>Showing: {filteredPages.length}</span>
-        )}
+
       </div>
 
       {/* Bulk Export Modal */}

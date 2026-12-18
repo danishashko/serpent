@@ -79,7 +79,7 @@ test.describe('Phrases and plugin tabs', () => {
     test.setTimeout(120_000);
     await crawlFixture(window, siteServer.url);
 
-    await window.getByRole('tab', { name: /^Phrases/ }).click();
+    await window.getByLabel('All reports').selectOption('phrases');
     const panel = window.locator('[data-testid="phrases-panel"]');
     await expect(panel).toBeVisible({ timeout: 15_000 });
 
@@ -97,7 +97,7 @@ test.describe('Phrases and plugin tabs', () => {
     test.setTimeout(120_000);
     await crawlFixture(window, siteServer.url);
 
-    await window.getByRole('tab', { name: /^Plugins/ }).click();
+    await window.getByLabel('All reports').selectOption('plugins');
     const panel = window.locator('[data-testid="plugins-panel"]');
     await expect(panel).toBeVisible({ timeout: 15_000 });
     await expect(window.locator('[data-testid="plugin-tab"]')).toHaveCount(0);

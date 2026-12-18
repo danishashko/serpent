@@ -9,7 +9,7 @@ test.describe('Crawl form validation', () => {
 
     await window.getByRole('button', { name: /Start Crawl/i }).click();
 
-    await expect(window.getByText(/enter a seed URL/i)).toBeVisible({ timeout: 5_000 });
+    await expect(window.locator('.toast-error', { hasText: /enter a seed URL/i })).toBeVisible({ timeout: 5_000 });
   });
 
   test('list mode requires at least one URL', async ({ window }) => {

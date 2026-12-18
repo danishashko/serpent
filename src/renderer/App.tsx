@@ -149,12 +149,15 @@ export default function App(): React.ReactElement {
   }, [toastCounter]);
 
   const loadInFlightRef = React.useRef(false);
+  const loadGeneration = React.useRef(0);
   const lastLoadAtRef = React.useRef(0);
   const livePreviewPausedRef = React.useRef(false);
   const livePreviewWarnedRef = React.useRef(false);
 
   const loadCrawlData = useCallback(async (crawlId: string) => {
-    if (loadInFlightRef.current) return;
+    // A final refresh must supersede any still-pending preview.
+    const generation = ++loadGeneration.current;
+    const current = () => generation === loadGeneration.current;
     loadInFlightRef.current = true;
     try {
       const [p, l, i, r, h, d, ce] = await Promise.all([
@@ -166,6 +169,7 @@ export default function App(): React.ReactElement {
         window.api.getDuplicates(crawlId),
         window.api.getCustomExtracts(crawlId),
       ]);
+      if (!current()) return;
       setPages(p);
       setLinks(l);
       setImages(i);
@@ -175,18 +179,18 @@ export default function App(): React.ReactElement {
       setCustomExtracts(ce);
       lastLoadAtRef.current = Date.now();
     } finally {
-      loadInFlightRef.current = false;
+      if (current()) loadInFlightRef.current = false;
     }
     // Load SERP results (non-blocking)
     window.api.serpGetResults(crawlId).then(results => {
-      setSerpResults(results as SerpResultRow[]);
+      if (current()) setSerpResults(results as SerpResultRow[]);
     }).catch(() => {});
     // Load GEO + Performance scores (non-blocking)
-    window.api.geoGetScores(crawlId).then(setGeoScores).catch(() => {});
-    window.api.perfGetScores(crawlId).then(setPerfScores).catch(() => {});
+    window.api.geoGetScores(crawlId).then(rows => { if (current()) setGeoScores(rows); }).catch(() => {});
+    window.api.perfGetScores(crawlId).then(rows => { if (current()) setPerfScores(rows); }).catch(() => {});
     // Load Discover results (non-blocking)
-    window.api.discoverGetResults(crawlId).then(setDiscoverResults).catch(() => {});
-    window.api.discoverGetGaps(crawlId).then(setContentGaps).catch(() => {});
+    window.api.discoverGetResults(crawlId).then(rows => { if (current()) setDiscoverResults(rows); }).catch(() => {});
+    window.api.discoverGetGaps(crawlId).then(rows => { if (current()) setContentGaps(rows); }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -232,18 +236,13 @@ export default function App(): React.ReactElement {
       );
     });
 
-    window.api.onLinksUpdated((crawlId: string, stage?: string) => {
+    window.api.onLinksUpdated((crawlId: string) => {
       // A post-crawl link-health stage finished. Only refresh if the user is
       // still looking at that crawl — otherwise its rows would replace the
       // ones on screen.
       if (activeCrawlIdRef.current !== crawlId) return;
-      window.api.getLinks(crawlId).then(l => setLinks(l as LinkData[])).catch(() => {});
-      // The per-page counters behind the link, image and sitemap issues live
-      // on the page rows, so those have to be re-read as well.
-      window.api.getPages(crawlId).then(p => setPages(p)).catch(() => {});
-      if (stage === 'images') {
-        window.api.getImages(crawlId).then(i => setImages(i as ImageData[])).catch(() => {});
-      }
+      // Reload all rows together so a delayed preview cannot erase this stage.
+      void loadCrawlData(crawlId).catch(() => showToast('Could not refresh results', 'error'));
     });
 
     return () => {
@@ -291,6 +290,8 @@ export default function App(): React.ReactElement {
   };
 
   const handleCrawlStart = async (crawlId: string) => {
+    ++loadGeneration.current;
+    loadInFlightRef.current = false;
     setActiveCrawlId(crawlId);
     livePreviewPausedRef.current = false;
     livePreviewWarnedRef.current = false;
@@ -310,8 +311,8 @@ export default function App(): React.ReactElement {
   };
 
   const handleOpenCrawl = async (crawlId: string) => {
-    await loadCrawlData(crawlId);
     setActiveCrawlId(crawlId);
+    await loadCrawlData(crawlId);
     setView('crawl');
   };
 
@@ -352,7 +353,7 @@ export default function App(): React.ReactElement {
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
       {/* Title bar drag area */}
       <div style={{
-        height: 'var(--title-bar-height)',
+        height: 44,
         background: 'var(--bg-primary)',
         WebkitAppRegion: 'drag',
         display: 'flex',
@@ -363,7 +364,7 @@ export default function App(): React.ReactElement {
         flexShrink: 0,
       }}>
         <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--accent-green)', WebkitAppRegion: 'no-drag' }}>
-          🐍 Serpent
+          <span className="serpent-mark"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M21 5H8a4 4 0 0 0 0 8h8a3 3 0 0 1 0 6H3" stroke="currentColor" strokeWidth="4" strokeLinecap="round"/><circle cx="19" cy="5" r="1" fill="var(--bg-primary)"/></svg>Serpent</span>
         </span>
         <nav style={{ display: 'flex', gap: 4, WebkitAppRegion: 'no-drag' }}>
           {(['crawl', 'settings'] as View[]).map(v => (
@@ -373,7 +374,7 @@ export default function App(): React.ReactElement {
               onClick={() => setView(v)}
               style={{ color: view === v ? 'var(--text-primary)' : undefined, fontWeight: view === v ? 600 : 400 }}
             >
-              {v === 'crawl' ? '🔍 Crawl' : '⚙️ Settings'}
+              {v === 'crawl' ? 'Crawl' : 'Settings'}
             </button>
           ))}
         </nav>
@@ -452,8 +453,8 @@ export default function App(): React.ReactElement {
         {view === 'crawl' ? (
           <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
             {/* Left panel — collapsible, so results can use the full width */}
-            <div style={{
-              width: configCollapsed ? 36 : 280,
+            <div className="crawl-panel" style={{
+              width: configCollapsed ? 40 : 308,
               flexShrink: 0,
               borderRight: '1px solid var(--border)',
               display: 'flex',
@@ -476,7 +477,7 @@ export default function App(): React.ReactElement {
                   textAlign: configCollapsed ? 'center' : 'right',
                 }}
               >
-                {configCollapsed ? '»' : '« Hide setup'}
+                {configCollapsed ? '»' : <span className="panel-heading">Crawl setup <span aria-hidden="true">«</span></span>}
               </button>
               {/* Hidden, not unmounted — collapsing must not discard a
                   half-filled crawl form or the live Pause/Stop controls. */}
@@ -500,7 +501,7 @@ export default function App(): React.ReactElement {
             {/* Results */}
             <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
               {/* Progress bar */}
-              {progress && progress.status !== 'idle' && (
+              {progress && (progress.status === 'running' || progress.status === 'paused') && (
                 <div style={{ padding: '6px 12px', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
                   <div className="flex items-center justify-between" style={{ marginBottom: 4 }}>
                     <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
@@ -521,7 +522,7 @@ export default function App(): React.ReactElement {
               )}
 
               {/* Sub-tab bar */}
-              <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
+              <div className="crawl-views" style={{ display: 'flex', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
                 {(['results', 'ai'] as CrawlTab[]).map(tab => (
                   <button
                     key={tab}
@@ -533,7 +534,7 @@ export default function App(): React.ReactElement {
                       borderBottom: crawlTab === tab ? '2px solid var(--accent-green)' : '2px solid transparent',
                     }}
                   >
-                    {tab === 'results' ? '📊 Results' : '🤖 AI Insights'}
+                    {tab === 'results' ? 'Crawl results' : 'AI insights'}
                   </button>
                 ))}
               </div>

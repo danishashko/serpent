@@ -13,7 +13,7 @@ const STORAGE_KEY = 'serpent.theme';
 
 /** Window background per theme — must track --bg-primary in styles.css. */
 const CHROME: Record<ResolvedTheme, { bg: string; symbol: string }> = {
-  dark: { bg: '#0f1117', symbol: '#74b9ff' },
+  dark: { bg: '#101517', symbol: '#7ce0b6' },
   light: { bg: '#ffffff', symbol: '#2563eb' },
 };
 

@@ -2,7 +2,7 @@ import { test, expect } from '../fixtures';
 
 test.describe('Settings view', () => {
   test('opens Settings, edits a value, saves, and round-trips', async ({ window }) => {
-    await window.getByRole('button', { name: '⚙️ Settings' }).click();
+    await window.getByRole('button', { name: 'Settings', exact: true }).click();
 
     // Settings panel rendered — look for an input we know exists
     const ollamaInput = window.locator('input[type="text"], input[type="url"]').first();
@@ -29,8 +29,8 @@ test.describe('Settings view', () => {
   });
 
   test('navigating back to Crawl preserves UI state', async ({ window }) => {
-    await window.getByRole('button', { name: '⚙️ Settings' }).click();
-    await window.getByRole('button', { name: '🔍 Crawl' }).click();
+    await window.getByRole('button', { name: 'Settings', exact: true }).click();
+    await window.getByRole('button', { name: 'Crawl', exact: true }).click();
     await expect(window.getByRole('button', { name: /Start Crawl/i })).toBeVisible();
   });
 });

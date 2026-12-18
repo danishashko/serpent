@@ -26,6 +26,7 @@ test.describe('New features — UI-driven QA', () => {
 
     // The robots section only renders when respectRobots is checked (default: true).
     // Verify the section is present by its label text.
+    await window.locator('.crawl-extras > summary').click();
     const robotsLabel = window.locator('text=Custom robots.txt (overrides live fetch)');
     await expect(robotsLabel).toBeVisible({ timeout: 10_000 });
 
@@ -75,6 +76,7 @@ test.describe('New features — UI-driven QA', () => {
 
     // Make sure the local engine is selected (default), then assert the
     // JS Rendering checkbox is visible & toggles.
+    await window.locator('.crawl-extras > summary').click();
     const jsLabel = window.locator('text=JS Rendering (Headless Chromium)');
     await expect(jsLabel).toBeVisible({ timeout: 10_000 });
 
@@ -135,20 +137,9 @@ test.describe('New features — UI-driven QA', () => {
     }, siteServer.url);
     expect(startResult).toMatchObject({ success: true });
 
-    // Wait for the renderer to receive onCrawlComplete and load pages.
-    // We assert by waiting for the Pages tab counter to go > 0. The count
-    // lives in a .tab-count span alongside the label.
-    await window.waitForFunction(() => {
-      const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
-      const pagesTab = tabs.find(t => t.firstChild?.textContent?.trim() === 'Pages');
-      const count = pagesTab?.querySelector('.tab-count')?.textContent?.trim();
-      return count ? Number(count) > 0 : false;
-    }, { timeout: 60_000 });
+    const pageCount = window.getByRole('tab', { name: /^Pages/ }).locator('.tab-count');
+    await expect(pageCount).toHaveText(/^[1-9]\d*$/, { timeout: 60_000 });
 
-    // ────────────────────────────────────────
-    // (3) ISSUES TAB
-    // ────────────────────────────────────────
-    // Click the "Issues" tab (exact match — sibling tab is "Issue list N").
     const issuesTabBtn = window.getByRole('tab', { name: 'Issues', exact: true });
     await expect(issuesTabBtn).toBeVisible({ timeout: 10_000 });
     await issuesTabBtn.click();
