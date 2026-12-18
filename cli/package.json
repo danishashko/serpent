@@ -1,0 +1,28 @@
+{
+  "name": "serpent-seo",
+  "version": "1.0.0",
+  "description": "Free SEO crawler and technical SEO audit CLI. Check broken links, titles and indexability, then export JSON, CSV or XLSX.",
+  "license": "MIT",
+  "author": "Daniel Shashko",
+  "homepage": "https://github.com/danishashko/serpent/tree/main/cli",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/danishashko/serpent.git",
+    "directory": "cli"
+  },
+  "bugs": { "url": "https://github.com/danishashko/serpent/issues" },
+  "keywords": ["seo", "seo-crawler", "technical-seo", "seo-audit", "broken-links", "cli", "ci"],
+  "bin": { "serpent-seo": "dist/index.cjs" },
+  "engines": { "node": ">=22.14.0" },
+  "files": ["dist/index.cjs"],
+  "scripts": {
+    "prepack": "npm run build:cli --prefix .."
+  },
+  "dependencies": {
+    "axios": "^1.22.0",
+    "cheerio": "^1.2.0",
+    "p-queue": "^7.4.1",
+    "playwright-core": "^1.59.1",
+    "uuid": "^11.1.0"
+  }
+}

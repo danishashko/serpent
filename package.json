@@ -21,7 +21,9 @@
     "test:e2e:report": "playwright show-report",
     "test:installer": "playwright test --config playwright.installer.config.ts e2e-installer/tests/01-packed-app.spec.ts",
     "test:installer:full": "playwright test --config playwright.installer.config.ts",
-    "electron-rebuild": "electron-rebuild"
+    "electron-rebuild": "electron-rebuild",
+    "build:cli": "tsc -p cli/tsconfig.json && node cli/build.mjs",
+    "test:cli": "npm run build:cli && node --test cli/test/cli.test.mjs"
   },
   "keywords": [
     "seo",
@@ -50,6 +52,7 @@
     "electron": "^35.1.5",
     "electron-builder": "^25.1.8",
     "electronmon": "^2.0.3",
+    "esbuild": "^0.25.12",
     "png-to-ico": "^3.0.1",
     "typescript": "^5.8.2",
     "vite": "^6.2.1",
