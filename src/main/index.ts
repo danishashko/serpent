@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, shell, dialog, protocol } from 'electron';
 import path from 'path';
 import keytar from 'keytar';
 import { initDatabase, markRunningCrawlsAsInterrupted, getAllCrawls, getPagesByCrawl, getLinksByCrawl, getImagesByCrawl, getAIAnalysisByPage, upsertAIAnalysis, getConfig, setConfig, getUsageStats, getRedirectsByCrawl, getHreflangByCrawl, getDuplicatesByCrawl, getCustomExtractionsByCrawl, upsertIssueRecommendation, getIssueRecommendationsByCrawl, calculateLinkScores, compareCrawls, upsertGEOScoresBatch, getGEOScoresByCrawl, upsertPerformanceScoresBatch, getPerformanceScoresByCrawl, getInlinksForUrls, getOutlinksForUrls, getImagesForUrls, getInlinksToStatusCode, getPagesByStatusRange, getNonIndexablePages, getImagesMissingAlt, getInternalLinks, getExternalLinks, recomputeLinkHealth } from './database';
+import { parseLimits, shouldCheckLinks } from '../types/crawl-options';
 import { runPostCrawlChecks } from './link-health';
 import { analyzeGEOBatch } from './geo-analyzer';
 import { analyzeLlmsTxt } from './llms-txt';
@@ -47,6 +48,8 @@ function argValue(flag: string): string | null {
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : null;
 }
 const headlessUrl = argValue('--headless-crawl');
+const headlessRequested = process.argv.some(a => a === '--headless-crawl' || a.startsWith('--headless-crawl='));
+const checkLinks = shouldCheckLinks(headlessRequested, process.argv);
 
 let mainWindow: BrowserWindow | null = null;
 const orchestrator = new CrawlOrchestrator();
@@ -90,11 +93,11 @@ function createWindow(): void {
     height: 900,
     minWidth: 900,
     minHeight: 600,
-    backgroundColor: '#0f1117',
+    backgroundColor: '#101517',
     titleBarStyle: 'hidden',
     titleBarOverlay: {
-      color: '#0f1117',
-      symbolColor: '#74b9ff',
+      color: '#101517',
+      symbolColor: '#7ce0b6',
       height: 32,
     },
     webPreferences: {
@@ -211,10 +214,13 @@ ipcMain.handle(IPC.PLUGINS_INSTALL_EXAMPLES, () => {
 // file and MCP port — duplicate page rows and EADDRINUSE. Focus the existing
 // window instead. (Scoped to the userData path, so isolated test instances
 // with distinct --user-data-dir still launch.)
-if (!headlessUrl) {
-  if (!app.requestSingleInstanceLock()) {
-    app.exit(0);
-  }
+// Both entry points share this profile. A second process must never mark
+// an in-flight crawl as interrupted during its startup recovery sweep.
+if (!app.requestSingleInstanceLock()) {
+  if (headlessRequested) console.error('[SERPENT] Profile in use. Close Serpent or use a separate --user-data-dir.');
+  app.exit(headlessRequested ? 1 : 0);
+}
+if (!headlessRequested) {
   app.on('second-instance', () => {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
@@ -224,6 +230,18 @@ if (!headlessUrl) {
 }
 
 app.whenReady().then(() => {
+  if (headlessRequested) {
+    try {
+      if (!headlessUrl || !['http:', 'https:'].includes(new URL(headlessUrl).protocol)) {
+        throw new Error('Use --headless-crawl=https://example.com');
+      }
+      parseLimits(process.argv);
+    } catch (err) {
+      console.error('[SERPENT]', (err as Error).message);
+      app.exit(1);
+      return;
+    }
+  }
   console.log('[MAIN] app ready — initializing DB');
   try {
     initDatabase();
@@ -343,6 +361,7 @@ orchestrator.on('complete', (crawlId: string) => {
   mainWindow?.webContents.send(IPC.CRAWL_COMPLETE, crawlId);
 
   runAutoCompare(crawlId);
+  if (!checkLinks) return;
 
   // External links, images and the sitemap audit run in the background
   // (non-blocking); the renderer refreshes as each stage lands.
@@ -409,8 +428,7 @@ ipcMain.handle(IPC.CRAWL_START, async (_event, config: CrawlConfig) => {
 // ─── Headless CLI crawl ────────────────────────────────────────────────────────
 
 async function runHeadlessCrawl(url: string): Promise<void> {
-  const maxUrls = Number(argValue('--max-urls') ?? 500);
-  const maxDepth = Number(argValue('--depth') ?? 10);
+  const { maxUrls, maxDepth } = parseLimits(process.argv);
   const output = argValue('--output') ?? path.join(process.cwd(), 'serpent-crawl.csv');
   const config: CrawlConfig = {
     startUrl: url,
@@ -440,11 +458,11 @@ async function runHeadlessCrawl(url: string): Promise<void> {
       console.log(`[SERPENT] crawled ${p.completed}/${p.total}`);
     }
   });
-  orchestrator.on('complete', async (crawlId: string) => {
+  const exportResults = async (crawlId: string) => {
     // The app-level 'complete' handler (registered first) has already started
     // the post-crawl link checks. Wait for them so the CSV carries the broken
     // link / image / sitemap columns, unless told not to.
-    if (!process.argv.includes('--no-link-checks')) {
+    if (checkLinks) {
       console.log('[SERPENT] crawl finished — checking external links, images and sitemap (--no-link-checks to skip)');
       await postCrawlRuns.get(crawlId);
     }
@@ -461,6 +479,12 @@ async function runHeadlessCrawl(url: string): Promise<void> {
     }
     console.log(`[SERPENT] done — ${pages.length} pages exported to ${output} (crawl ${crawlId})`);
     setTimeout(() => app.exit(0), 100);
+  };
+  orchestrator.once('complete', (crawlId: string) => {
+    exportResults(crawlId).catch(err => {
+      console.error('[SERPENT] export failed:', (err as Error).message);
+      app.exit(1);
+    });
   });
 
   console.log(`[SERPENT] headless crawl of ${url} (max ${maxUrls} URLs, depth ${maxDepth})`);

@@ -1,3 +1,4 @@
+import { validateLimits } from '../types/crawl-options';
 import PQueue from 'p-queue';
 import { URL } from 'url';
 import { v4 as uuidv4 } from 'uuid';
@@ -102,6 +103,7 @@ export class CrawlOrchestrator extends EventEmitter {
   }
 
   async startCrawl(config: CrawlConfig, apiKey?: string, bdZone?: string, bdBrowserAuth?: string, bdCustomerId?: string): Promise<string> {
+    validateLimits(config.maxUrls, config.maxDepth);
     if (this.status === 'running') {
       // Only refuse if there's actual work in flight. If the in-memory state got stuck
       // (e.g. a previous resume that never reached idle), reset and proceed.
@@ -196,6 +198,14 @@ export class CrawlOrchestrator extends EventEmitter {
       for (const u of urls) {
         this.enqueueUrl(u, 0);
       }
+    }
+
+    // An empty queue never emits idle. Report this to both IPC and the CLI
+    // without fetching a blocked seed or starting the post-crawl pass.
+    if (this.totalQueued === 0) {
+      this.status = 'error';
+      updateCrawlStatus(id, 'error', 0, 0, 0, new Date().toISOString());
+      throw new Error('No eligible starting URLs. Check the seed URLs and robots.txt rules.');
     }
 
     this.queue.on('idle', () => {
