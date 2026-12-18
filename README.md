@@ -6,7 +6,7 @@ Find broken links, follow redirects and see which pages search engines can index
 
 ![Serpent in dark mode showing 18 sample pages sorted by status, with two 404s and one redirect](docs/crawl-overview.png)
 
-*Sample crawl of `alder.example` in the source build. The latest installer may show an earlier layout.*
+*Serpent 1.5.0 in dark mode. The sample crawl of `alder.example` shows two missing pages and one redirect.*
 
 ## From a 404 to a fix
 
