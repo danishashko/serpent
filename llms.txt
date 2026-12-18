@@ -1,6 +1,6 @@
 # Serpent
 
-> Free, open-source desktop SEO crawler. Electron, React and SQLite, MIT licensed, with a built-in Model Context Protocol server so AI agents can run crawls and read the results directly.
+> Free, open-source SEO crawler for desktop and terminal. Electron, React and SQLite, MIT licensed, with a built-in Model Context Protocol server so AI agents can run crawls and read the results directly.
 
 Serpent crawls a website from your own machine and reports technical SEO findings: status codes and redirect chains, titles and meta descriptions, heading structure, canonicals, indexability, the internal link graph, images and alt text, and GEO/AI-readiness checks. Results are stored in an embedded SQLite database and can be exported as CSV, JSON or XLSX. Single-file JavaScript plugins add custom tabs and run in a sandbox with no network access (docs/PLUGINS.md).
 
@@ -12,6 +12,7 @@ Repository: https://github.com/danishashko/serpent — Windows, macOS and Linux.
 
 ## Docs
 
+- [Standalone SEO CLI](https://raw.githubusercontent.com/danishashko/serpent/main/cli/README.md): crawl, audit, JSON, CSV, XLSX, CI exit codes and optional browser rendering.
 - [README](https://raw.githubusercontent.com/danishashko/serpent/main/README.md): features, installation, configuration, MCP setup, and how Serpent compares to other crawlers.
 - [AGENTS.md](https://raw.githubusercontent.com/danishashko/serpent/main/AGENTS.md): build and test commands, the native-module ABI trap, architecture invariants and repo conventions for AI coding agents.
 - [Code signing policy](https://raw.githubusercontent.com/danishashko/serpent/main/CODE_SIGNING.md): how release binaries are signed and how to verify a download.

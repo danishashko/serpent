@@ -27,7 +27,7 @@ The sample crawl found two missing pages, `/products/linen` and `/stockists`. He
 | Audit titles and descriptions | Choose **Issues** for affected URLs. In **Pages**, choose **All columns** for lengths and pixel widths. |
 | Explore the site structure | Choose **All reports** to open **Map**, **Phrases** or **Duplicates**. |
 | Share a fix list | Filter **Pages** and choose **Export** for CSV, JSON or XLSX. Use **Bulk export** for multiple reports. |
-| Automate a crawl | Use the [bundled CLI](#run-serpent-from-a-terminal) for a file or the [MCP server](#mcp-server) to query saved crawls. |
+| Automate a crawl | Use the [standalone CLI](#run-serpent-from-a-terminal) for a file or the [MCP server](#mcp-server) to query saved crawls. |
 
 Serpent stores crawl history in SQLite on your computer. Local crawls request pages and resources from websites. Optional services such as Bright Data, hosted AI providers and Google Search Console send requests to those providers and may incur charges. See the [privacy policy](PRIVACY_POLICY.md).
 
@@ -223,7 +223,19 @@ See [From a 404 to a fix](#from-a-404-to-a-fix) for a first crawl.
 
 ### Run Serpent from a terminal
 
-The desktop executable includes the CLI. There is no separate Serpent npm install. The `serpent` package on npm belongs to a different project.
+#### Standalone SEO crawler CLI
+
+The [Serpent SEO CLI](cli/README.md) requires Node.js 22.14 or later. It uses the same crawler and issue checks as the desktop app. Each run stores data in memory and leaves your desktop history alone.
+
+```sh
+npm run build:cli
+node cli/dist/index.cjs crawl https://example.com --max-urls 25 --output pages.csv
+node cli/dist/index.cjs audit https://example.com --fail-on critical --output audit.json
+```
+
+Use `--json` for machine-readable output. The audit exits with code 2 when it reaches the selected severity. Use `--js-render` with an installed Chrome or Edge browser for JavaScript pages.
+
+#### Bundled desktop command
 
 Use the path to your installed executable in place of `serpent` if it is outside your `PATH`. From a source checkout, run `npm run build` and replace `serpent` with `npx electron .`.
 
@@ -233,7 +245,7 @@ serpent --headless-crawl=https://example.com --max-urls=100 --depth=3 --output=p
 
 The CLI defaults to the local engine, 500 URLs and a maximum depth of 10. Both limits take positive whole numbers. The flag `--no-link-checks` skips external link, image and sitemap requests after the crawl. Internal link counts still come from the crawl database. Use `--output=pages.xlsx` for a workbook with pages, links and images.
 
-The desktop app and CLI share a profile. For concurrent use, pass a separate `--user-data-dir` to the CLI. The CLI exits with code 1 if the profile is in use, a limit is invalid, no starting URL is eligible or the export fails. Create the output directory before running the command.
+The desktop app and its bundled command share a profile. For concurrent use, pass a separate `--user-data-dir` to the CLI. The CLI exits with code 1 if the profile is in use, a limit is invalid, no starting URL is eligible or the export fails. Create the output directory before running the command.
 
 ## Configuration
 
