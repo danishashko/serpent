@@ -3,41 +3,16 @@
  *
  * Uses a real in-memory SQLite database to verify cost tracking logic.
  */
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import Database from 'better-sqlite3';
-
-// Mock the database module so CostTracker uses our test DB
-let testDb: Database.Database;
-
-vi.mock('../main/database', () => ({
-  getDb: () => testDb,
-}));
-
-// Must import AFTER mock
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { closeDatabase, getDb, initDatabase } from '../main/database';
 import { CostTracker } from '../main/cost-tracker';
-
-function createTestDb(): Database.Database {
-  const db = new Database(':memory:');
-  db.pragma('foreign_keys = ON');
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS usage_logs (
-      id TEXT PRIMARY KEY,
-      timestamp TEXT NOT NULL DEFAULT (datetime('now')),
-      engine_type TEXT NOT NULL,
-      urls_crawled INTEGER NOT NULL DEFAULT 0,
-      bytes_downloaded INTEGER NOT NULL DEFAULT 0,
-      cost_usd REAL NOT NULL DEFAULT 0
-    );
-  `);
-  return db;
-}
 
 describe('CostTracker', () => {
   beforeEach(() => {
-    testDb = createTestDb();
+    initDatabase(':memory:');
   });
   afterEach(() => {
-    testDb.close();
+    closeDatabase();
   });
 
   describe('costPerRequest', () => {
@@ -62,7 +37,7 @@ describe('CostTracker', () => {
       const tracker = new CostTracker('crawl-1', 10, 50);
       tracker.recordRequest(12000);
 
-      const rows = testDb.prepare('SELECT * FROM usage_logs').all() as Record<string, unknown>[];
+      const rows = getDb().prepare('SELECT * FROM usage_logs').all() as Record<string, unknown>[];
       expect(rows).toHaveLength(1);
       expect(rows[0].engine_type).toBe('brightdata');
       expect(rows[0].bytes_downloaded).toBe(12000);

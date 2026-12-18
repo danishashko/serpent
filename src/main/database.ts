@@ -1,6 +1,5 @@
-import Database from 'better-sqlite3';
-import path from 'path';
-import { app } from 'electron';
+import type Database from 'better-sqlite3';
+import { openDatabase } from './database-driver';
 import { PageData, LinkData, ImageData, RedirectData, HreflangData, CustomExtractionResult, CrawlRecord, AIAnalysis, IssueRecommendation, UsageLog, CrawlDiff, CrawlDiffChange, GEOScore, PerformanceScore, CrawlSchedule, PsiScore, isGoneStatus } from '../types/index';
 
 let db: Database.Database;
@@ -10,8 +9,7 @@ export function getDb(): Database.Database {
 }
 
 export function initDatabase(dataPath?: string): Database.Database {
-  const dbPath = dataPath || path.join(app.getPath('userData'), 'serpent.db');
-  db = new Database(dbPath);
+  db = openDatabase(dataPath);
 
   // Enable WAL mode for concurrent reads + faster writes
   db.pragma('journal_mode = WAL');
