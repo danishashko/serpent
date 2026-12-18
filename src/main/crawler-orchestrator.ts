@@ -14,7 +14,6 @@ import {
   CustomExtractionResult,
 } from '../types/index';
 import { crawlPageLocal } from './crawler-local';
-import { crawlPageBrightData, crawlPageBrightDataBrowser } from './crawler-brightdata';
 import { CostTracker } from './cost-tracker';
 import {
   insertCrawl,
@@ -489,6 +488,7 @@ export class CrawlOrchestrator extends EventEmitter {
           this.emit('error', new Error('Bright Data Browser API credentials not configured'));
           return;
         }
+        const { crawlPageBrightDataBrowser } = await import('./crawler-brightdata');
         const bdResult = await crawlPageBrightDataBrowser(
           url,
           this.crawlId,
@@ -504,6 +504,7 @@ export class CrawlOrchestrator extends EventEmitter {
           this.emit('error', new Error('Bright Data API key not configured'));
           return;
         }
+        const { crawlPageBrightData } = await import('./crawler-brightdata');
         const bdResult = await crawlPageBrightData(
           url,
           this.crawlId,
