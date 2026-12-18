@@ -1,0 +1,36 @@
+name: Standalone CLI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  cli:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: ['22.14.0', '24']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run test:cli
+      - name: Test the packed CLI without desktop dependencies
+        shell: bash
+        run: |
+          npm pack ./cli --pack-destination "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          mkdir smoke
+          cd smoke
+          npm init -y
+          npm install --ignore-scripts ../serpent-seo-*.tgz
+          ./node_modules/.bin/serpent-seo --version
+          cp "$GITHUB_WORKSPACE/cli/test/cli.test.mjs" installed.test.mjs
+          SERPENT_TEST_CLI="$PWD/node_modules/serpent-seo/dist/index.cjs" node --test installed.test.mjs
