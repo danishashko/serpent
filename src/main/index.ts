@@ -16,11 +16,13 @@ import { querySerpBatch, storeSerpResults, getSerpResults } from './serp-client'
 import { discoverCompetitors, discoverContentGaps, getDiscoverResults, getContentGaps } from './discover-client';
 import { connectGSC, clearGSCTokens, getGSCSites, fetchGSCData, isGSCConnected, setGSCCredentials } from './gsc-client';
 import { generateSitemap as buildSitemap } from './sitemap-generator';
+import { buildCsvString, pageToFullRow, linkToRow, imageToRow } from './crawl-export';
+import { headlessConfig } from './headless-config';
 import { buildXlsx } from './xlsx-writer';
 import { PLUGIN_SCHEME, PLUGIN_CSP, listPlugins, pluginResponse, installExamplePlugins } from './plugins';
 import { analyzeSitemap as runSitemapAnalyze } from './sitemap-analyzer';
 import { testRobots as runRobotsTest } from './robots-tester';
-import { IPC, CrawlConfig, AppSettings, AIProvider, IssueRecommendation, ReportConfig, BulkExportRequest, BulkExportCategory, PerUrlExportRequest, ExportFormat, PageData, LinkData, ImageData, GEOScore, PerformanceScore, RobotsTestRequest, SitemapGenerateOptions, CrawlSchedule, CrawlProgress, PsiStrategy, ScheduleDiffSummary, EmbeddingProvider, EmbeddingTarget, EmbeddingRunConfig, EmbeddingStatus, SemanticAnalysis } from '../types/index';
+import { IPC, CrawlConfig, AppSettings, AIProvider, IssueRecommendation, ReportConfig, BulkExportRequest, BulkExportCategory, PerUrlExportRequest, ExportFormat, GEOScore, PerformanceScore, RobotsTestRequest, SitemapGenerateOptions, CrawlSchedule, CrawlProgress, PsiStrategy, ScheduleDiffSummary, EmbeddingProvider, EmbeddingTarget, EmbeddingRunConfig, EmbeddingStatus, SemanticAnalysis } from '../types/index';
 import { v4 as uuidv4 } from 'uuid';
 import { listSchedules, insertSchedule, deleteSchedule, setScheduleEnabled, markScheduleRun, getDueSchedules, upsertPsiScoresBatch, getPsiScoresByCrawl, purgeCrawlsOlderThan, deleteCrawl, setCrawlLocked, getCrawlById, getSchedule, setCrawlSchedule, getPreviousScheduleCrawl, setScheduleLastDiff, upsertEmbeddings, getEmbeddingsByCrawl, getEmbeddingMeta, clearEmbeddings, countPagesWithBodyText } from './database';
 import type { StoredEmbedding } from './database';
@@ -428,31 +430,9 @@ ipcMain.handle(IPC.CRAWL_START, async (_event, config: CrawlConfig) => {
 // ─── Headless CLI crawl ────────────────────────────────────────────────────────
 
 async function runHeadlessCrawl(url: string): Promise<void> {
-  const { maxUrls, maxDepth } = parseLimits(process.argv);
+  const config = headlessConfig(url, process.argv, argValue('--user-agent') ?? undefined);
+  const { maxUrls, maxDepth } = config;
   const output = argValue('--output') ?? path.join(process.cwd(), 'serpent-crawl.csv');
-  const config: CrawlConfig = {
-    startUrl: url,
-    mode: 'spider',
-    engine: 'local',
-    storageMode: 'database',
-    maxUrls,
-    maxDepth,
-    concurrency: 5,
-    respectRobots: !process.argv.includes('--no-robots'),
-    followRedirects: true,
-    restrictToSubdomain: false,
-    timeout: 15000,
-    extractTitles: true,
-    extractMeta: true,
-    extractHeadings: true,
-    extractImages: true,
-    extractLinks: true,
-    extractCanonicals: true,
-    maxCostUsd: 0,
-    jsRender: process.argv.includes('--js-render'),
-    userAgent: argValue('--user-agent') ?? undefined,
-  };
-
   orchestrator.on('progress', (p: CrawlProgress) => {
     if (p.completed > 0 && p.completed % 10 === 0) {
       console.log(`[SERPENT] crawled ${p.completed}/${p.total}`);
@@ -1408,69 +1388,6 @@ ipcMain.handle(IPC.REPORT_GENERATE_PDF, async (_event, data: { config: ReportCon
 });
 
 // ─── Bulk / Flexible Export IPC Handlers ────────────────────────────────────────
-
-function buildCsvString(rows: Record<string, unknown>[]): string {
-  if (rows.length === 0) return '';
-  const keys = Object.keys(rows[0]);
-  const header = keys.join(',');
-  const lines = rows.map(row =>
-    keys.map(k => {
-      const val = row[k];
-      if (val === null || val === undefined) return '';
-      const str = String(val);
-      // Prevent spreadsheet formula injection (OWASP CSV injection)
-      const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
-      if (safe.includes(',') || safe.includes('"') || safe.includes('\n')) {
-        return `"${safe.replace(/"/g, '""')}"`;
-      }
-      return safe;
-    }).join(',')
-  );
-  return [header, ...lines].join('\n');
-}
-
-function pageToFullRow(p: PageData): Record<string, unknown> {
-  return {
-    url: p.url, status_code: p.statusCode ?? '', content_type: p.contentType ?? '',
-    title: p.title ?? '', title_length: p.titleLength ?? '', title_px: p.titlePixelWidth ?? '',
-    meta_description: p.metaDescription ?? '', meta_length: p.metaDescLength ?? '',
-    meta_px: p.metaDescPixelWidth ?? '', h1: p.h1 ?? '', h1_length: p.h1Length ?? '',
-    h1_count: p.h1Count ?? '', h2: p.h2 ?? '', h2_length: p.h2Length ?? '', h2_count: p.h2Count ?? '',
-    word_count: p.wordCount ?? '', text_ratio: p.textRatio ?? '',
-    page_size_bytes: p.pageSizeBytes ?? '', crawl_depth: p.crawlDepth,
-    canonical: p.canonicalUrl ?? '', is_canonicalized: p.isCanonicalized ? 'true' : 'false',
-    indexable: p.isIndexable ? 'true' : 'false', response_ms: p.responseTimeMs ?? '',
-    robots_directives: p.robotsDirectives ?? '', meta_keywords: p.metaKeywords ?? '',
-    og_title: p.ogTitle ?? '', og_description: p.ogDescription ?? '',
-    og_image: p.ogImage ?? '', og_type: p.ogType ?? '',
-    twitter_card: p.twitterCard ?? '', twitter_title: p.twitterTitle ?? '',
-    twitter_description: p.twitterDescription ?? '', twitter_image: p.twitterImage ?? '',
-    schema_types: p.schemaTypes ?? '', has_structured_data: p.hasStructuredData ? 'true' : 'false',
-    has_hsts: p.hasHSTS ? 'true' : 'false', has_csp: p.hasCSP ? 'true' : 'false',
-    x_frame_options: p.xFrameOptions ?? '', x_content_type_options: p.xContentTypeOptions ?? '',
-    image_count: p.imageCount, link_score: p.linkScore, content_hash: p.contentHash ?? '',
-    broken_internal_links: p.brokenOutlinks ?? 0, links_to_redirects: p.redirectOutlinks ?? 0,
-    broken_external_links: p.brokenExternalOutlinks ?? 0, broken_images: p.brokenImages ?? 0,
-    in_sitemap: p.inSitemap == null ? '' : (p.inSitemap ? 'true' : 'false'),
-  };
-}
-
-function linkToRow(l: LinkData): Record<string, unknown> {
-  return {
-    source_url: l.sourceUrl, target_url: l.targetUrl, anchor_text: l.anchorText ?? '',
-    type: l.isInternal ? 'internal' : 'external', rel: l.relAttr ?? '',
-    status_code: l.statusCode ?? '',
-  };
-}
-
-function imageToRow(img: ImageData): Record<string, unknown> {
-  return {
-    image_url: img.imageUrl, source_page: img.pageUrl, alt_text: img.altText ?? '',
-    format: img.format ?? '', has_width: img.hasWidth ? 'true' : 'false',
-    has_height: img.hasHeight ? 'true' : 'false', is_lazy: img.isLazy ? 'true' : 'false',
-    status_code: img.statusCode ?? '',
-  };
-}
 
 function geoToRow(g: GEOScore): Record<string, unknown> {
   return {
