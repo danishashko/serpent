@@ -1,65 +1,40 @@
-<div align="center">
+# Serpent · Free, open-source SEO crawler
 
-<img src="docs/banner.svg" alt="Serpent — AI-native SEO spider for technical audits" width="100%" />
+Find broken links, follow redirects and see which pages search engines can index. Serpent runs on Windows, macOS and Linux. Start a local crawl without an account or API key.
 
-<br/>
+[**Download Serpent**](https://github.com/danishashko/serpent/releases/latest) · [Build from source](#run-from-source) · [CLI](#run-serpent-from-a-terminal) · [MCP server](#mcp-server) · [MIT license](LICENSE)
 
-# Serpent 🐍
+![Serpent in dark mode showing 18 sample pages sorted by status, with two 404s and one redirect](docs/crawl-overview.png)
 
-**The AI-native SEO spider for technical audits — free, open-source, and 100% local.**
+*Sample crawl of `alder.example` in the source build. The latest installer may show an earlier layout.*
 
-Serpent is a desktop site crawler that brings enterprise-grade technical SEO auditing to your machine, with built-in AI analysis powered by *your* choice of LLM. A modern, open-source crawler — unlimited, cross-platform, and supercharged with AI.
+## From a 404 to a fix
 
-<br/>
+The sample crawl found two missing pages, `/products/linen` and `/stockists`. Here's how to check your own site.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-2ed573.svg?style=flat-square)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/danishashko/serpent?style=flat-square&color=00cec9)](https://github.com/danishashko/serpent/releases)
-[![Electron](https://img.shields.io/badge/Electron-35-4c85ff.svg?style=flat-square)](https://www.electronjs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-4c85ff.svg?style=flat-square)](https://www.typescriptlang.org/)
-[![Platform](https://img.shields.io/badge/platform-Win%20%7C%20macOS%20%7C%20Linux-a29bfe.svg?style=flat-square)](#-quick-start)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-2ed573.svg?style=flat-square)](#contributing)
+1. In **Crawl setup**, paste your starting address into **Seed URL**. Keep **Local** selected, set a URL limit and click **Start Crawl**.
+2. Select **4xx / 5xx Errors** to see failed requests. Check the status of each URL. A 404 means the page was missing when Serpent requested it.
+3. Open **Links** and filter by the missing URL to find the pages linking to it. Update those links or restore the page.
+4. After you fix the links, run the crawl again and choose **Compare** to see what changed.
 
-[**Download**](https://github.com/danishashko/serpent/releases) · [**Features**](#-features) · [**Quick Start**](#-quick-start) · [**Comparison**](#-how-serpent-compares) · [**MCP Server**](#-mcp-server) · [**Contributing**](#contributing)
+[View crawl setup in light mode](docs/crawl-setup.png) · [See the filtered export menu](docs/crawl-export.png)
 
-</div>
+## What you can do locally
 
----
+| Task | Where to look |
+| --- | --- |
+| Review a site migration | Open **Redirects** for redirect chains, then **Sitemap** to check which pages the sitemap includes. |
+| Audit titles and descriptions | Choose **Issues** for affected URLs. In **Pages**, choose **All columns** for lengths and pixel widths. |
+| Explore the site structure | Choose **All reports** to open **Map**, **Phrases** or **Duplicates**. |
+| Share a fix list | Filter **Pages** and choose **Export** for CSV, JSON or XLSX. Use **Bulk export** for multiple reports. |
+| Automate a crawl | Use the [bundled CLI](#run-serpent-from-a-terminal) for a file or the [MCP server](#mcp-server) to query saved crawls. |
 
-## Why Serpent?
+Serpent stores crawl history in SQLite on your computer. Local crawls request pages and resources from websites. Optional services such as Bright Data, hosted AI providers and Google Search Console send requests to those providers and may incur charges. See the [privacy policy](PRIVACY_POLICY.md).
 
-| | |
-|---|---|
-| 🧠 **AI-native** | Per-page analysis, severity-scored issues, and auto-generated title/meta fixes — bring your own key for OpenAI, Anthropic, Gemini, OpenRouter, or local Ollama. |
-| 💸 **Genuinely free** | No URL caps, no license server, no subscription. MIT-licensed and unlimited. |
-| 🔒 **100% local** | SQLite storage, OS-keychain secrets, zero telemetry. Your crawl data never leaves your machine. |
-| 🛡️ **Crawls the un-crawlable** | Optional Bright Data integration bypasses bot protection; Electron's built-in Chromium renders JS — no separate browser required. |
-| 🌐 **Built for AI search** | GEO/AEO readiness scoring per page, plus `llms.txt` validation — audit how answer engines read your site, not just how Google crawls it. |
-| ♿ **Accessibility included** | Every crawl runs a static WCAG pass. No second tool, no extra request. |
-| 🤖 **Agent-ready** | A built-in MCP server lets Claude Desktop (or any MCP client) drive crawls and query results directly. |
-| 🧩 **Extensible** | Drop a `.js` file into the plugins folder and it becomes a tab. Plugins run in a sandbox with no network and no access to your keys. |
-
----
-
-## Screenshots
-
-| Crawl Results | Issues |
-|---|---|
-| ![Crawl view showing pages table with SEO data](docs/screenshot-pages.png) | ![Three-pane Issues view: categories, issues, affected URLs](docs/screenshot-issues.png) |
-
-| Site Map (Treemap) | Settings |
-|---|---|
-| ![Treemap visualizing site structure by link score](docs/screenshot-treemap.png) | ![Settings panel with theme switcher and Bright Data config](docs/screenshot-settings.png) |
-
-| GEO / AEO Readiness |
-|---|
-| ![GEO tab showing per-page AI search readiness scores across entity clarity, answer readiness, citation signals and structured data](docs/screenshot-geo.png) |
-
----
-
-## ✨ Features
+## Features
 
 <details open>
-<summary><b>🕷️ Crawling</b></summary>
+<summary><b>Crawling</b></summary>
 
 - **Local crawl engine** (axios) with configurable concurrency, depth, URL limits, and **per-request rate limiting**
 - **Bright Data integration** to bypass bot protection on difficult sites
@@ -76,7 +51,7 @@ Serpent is a desktop site crawler that brings enterprise-grade technical SEO aud
 </details>
 
 <details>
-<summary><b>🔍 SEO Extraction</b></summary>
+<summary><b>SEO Extraction</b></summary>
 
 - Title tags & meta descriptions (with pixel-width estimation)
 - H1/H2 headings, canonical URLs, and indexability analysis (noindex, canonical, status codes)
@@ -100,7 +75,7 @@ Serpent is a desktop site crawler that brings enterprise-grade technical SEO aud
 </details>
 
 <details>
-<summary><b>🧬 Semantic Analysis (embeddings)</b></summary>
+<summary><b>Semantic Analysis (embeddings)</b></summary>
 
 Hashing catches pages that share wording. Embeddings catch pages that share *meaning* — the ones that actually cannibalise each other.
 
@@ -113,7 +88,7 @@ Hashing catches pages that share wording. Embeddings catch pages that share *mea
 </details>
 
 <details>
-<summary><b>🧠 AI Analysis (BYOK)</b></summary>
+<summary><b>AI Analysis (BYOK)</b></summary>
 
 - **Multi-LLM support** — OpenAI · Anthropic · Google Gemini · OpenRouter · Ollama (local)
 - Per-page SEO analysis with actionable recommendations
@@ -123,7 +98,7 @@ Hashing catches pages that share wording. Embeddings catch pages that share *mea
 </details>
 
 <details>
-<summary><b>🌐 GEO / AEO — AI Search Readiness</b></summary>
+<summary><b>GEO / AEO — AI Search Readiness</b></summary>
 
 Traditional crawlers score a page for Google's index. This scores it for the answer engines that read your page and quote it back to a user.
 
@@ -139,7 +114,7 @@ Plus **`llms.txt` validation** against the [llmstxt.org](https://llmstxt.org) pr
 </details>
 
 <details>
-<summary><b>♿ Accessibility (WCAG)</b></summary>
+<summary><b>Accessibility (WCAG)</b></summary>
 
 A static WCAG 2.2 pass runs on every crawled page, using the same parsed document as the SEO extractors — no second request, no render pass, no separate tool.
 
@@ -159,7 +134,7 @@ Each page gets a 0-100 score weighted by impact and by the number of failing ele
 </details>
 
 <details>
-<summary><b>⚡ Performance Scoring</b></summary>
+<summary><b>Performance Scoring</b></summary>
 
 - **0-100 performance score** per page across TTFB, page size, image optimization, and content efficiency
 - Complements the PageSpeed Insights integration — the score works on every page in the crawl, without burning PSI quota
@@ -167,7 +142,7 @@ Each page gets a 0-100 score weighted by impact and by the number of failing ele
 </details>
 
 <details>
-<summary><b>🔭 Competitor Discovery & Content Gaps</b></summary>
+<summary><b>Competitor Discovery & Content Gaps</b></summary>
 
 - **Competitor discovery** via the Bright Data Discover API — find who else ranks in your space
 - **Content gap analysis** — topics competitors cover that your crawl has no page for
@@ -175,14 +150,14 @@ Each page gets a 0-100 score weighted by impact and by the number of failing ele
 </details>
 
 <details>
-<summary><b>📄 PDF Reports</b></summary>
+<summary><b>PDF Reports</b></summary>
 
 Generate a client-ready PDF from any crawl, with selectable sections: executive summary, technical issues, content quality, performance, GEO readiness, internal links, structured data, security, and images.
 
 </details>
 
 <details>
-<summary><b>📊 Issue Intelligence</b></summary>
+<summary><b>Issue Intelligence</b></summary>
 
 - **Severity scoring** — Critical / Warning / Info / Opportunity
 - **Prioritized issue list** — sorted by impact, color-coded by severity
@@ -192,7 +167,7 @@ Generate a client-ready PDF from any crawl, with selectable sections: executive 
 </details>
 
 <details>
-<summary><b>🔗 Google Search Console & SERP</b></summary>
+<summary><b>Google Search Console & SERP</b></summary>
 
 - **GSC OAuth 2.0** — import clicks, impressions, CTR, and average position per page
 - **Orphan page detection** — find indexed pages your crawl never discovered
@@ -200,7 +175,7 @@ Generate a client-ready PDF from any crawl, with selectable sections: executive 
 </details>
 
 <details>
-<summary><b>🗺️ Visualization & Reporting</b></summary>
+<summary><b>Visualization & Reporting</b></summary>
 
 - **Site treemap** — visual map sized by link equity, color-coded by issue severity
 - **Crawl comparison** — side-by-side diff of new / removed / changed pages
@@ -210,7 +185,7 @@ Generate a client-ready PDF from any crawl, with selectable sections: executive 
 </details>
 
 <details>
-<summary><b>🧩 Plugin tabs</b></summary>
+<summary><b>Plugin tabs</b></summary>
 
 - **One `.js` file is one tab.** Put it in the plugins folder, press Reload, and it gets the crawl's pages, links and images
 - **Sandboxed**: a plugin has no network access and cannot read your API keys, settings or files. It can draw in its tab and ask for a CSV or XLSX export, which you confirm in a save dialog
@@ -221,17 +196,15 @@ Generate a client-ready PDF from any crawl, with selectable sections: executive 
 
 ---
 
-## 🚀 Quick Start
+## Quick Start
 
-> **Just want the app?** Grab a prebuilt installer from the [**Releases**](https://github.com/danishashko/serpent/releases) page — Windows `.exe`, macOS `.dmg` (Apple Silicon and Intel), Linux `.AppImage`.
->
-> Builds are currently **unsigned** while the [SignPath Foundation](https://signpath.org) application is pending, so first launch needs one extra step:
-> **Windows** — SmartScreen: *More info → Run anyway*. **macOS** — Gatekeeper: right-click → *Open*, then confirm. **Linux** — `chmod +x` the AppImage, and install `libsecret` (`libsecret-1-0` on Debian/Ubuntu, `libsecret` on Arch) which the OS keychain integration needs at startup.
-> Every release ships SHA256 checksums and GitHub build provenance so you can verify the binary came from this repo. Every release page carries a *Verify this download* section with the exact commands.
+[Download the latest release](https://github.com/danishashko/serpent/releases/latest) for Windows (`.exe`), macOS (`.dmg` for Apple Silicon or Intel) or Linux (`.AppImage`). Follow the verification instructions on the release page before opening the file.
+
+On Linux, make the AppImage executable with `chmod +x` and install `libsecret` for OS keychain support.
 
 ### Run from source
 
-**Prerequisites:** Node.js 20+ · npm · Git
+Use Git, npm and Node.js 22.14.0 to match the tested development environment.
 
 ```bash
 git clone https://github.com/danishashko/serpent.git
@@ -246,18 +219,23 @@ npm run dev          # launch in development
 npm run dist         # → ./release  (NSIS .exe / DMG / AppImage for your OS)
 ```
 
-### First crawl in 30 seconds
+See [From a 404 to a fix](#from-a-404-to-a-fix) for a first crawl.
 
-1. Open the app and paste a URL into the crawl bar.
-2. Pick an engine (**Local** is free; **Bright Data** for protected sites) and set depth/limits.
-3. Hit **Start** — watch pages stream into the **Pages** tab live.
-4. Open **Settings**, add an AI key, then click **Analyze** for severity-scored issues and fixes.
-5. Open the **GEO** tab and hit **Run GEO/AEO Analysis** to score the crawl for AI search, and **Check llms.txt** to validate the file.
-6. **Export** as CSV, JSON or XLSX, or explore the **Treemap**, **Issues** and **Phrases** tabs.
+### Run Serpent from a terminal
 
----
+The desktop executable includes the CLI. There is no separate Serpent npm install. The `serpent` package on npm belongs to a different project.
 
-## ⚙️ Configuration
+Use the path to your installed executable in place of `serpent` if it is outside your `PATH`. From a source checkout, run `npm run build` and replace `serpent` with `npx electron .`.
+
+```sh
+serpent --headless-crawl=https://example.com --max-urls=100 --depth=3 --output=pages.csv --no-link-checks
+```
+
+The CLI defaults to the local engine, 500 URLs and a maximum depth of 10. Both limits take positive whole numbers. The flag `--no-link-checks` skips external link, image and sitemap requests after the crawl. Internal link counts still come from the crawl database. Use `--output=pages.xlsx` for a workbook with pages, links and images.
+
+The desktop app and CLI share a profile. For concurrent use, pass a separate `--user-data-dir` to the CLI. The CLI exits with code 1 if the profile is in use, a limit is invalid, no starting URL is eligible or the export fails. Create the output directory before running the command.
+
+## Configuration
 
 ### AI providers (Bring Your Own Key)
 
@@ -279,7 +257,7 @@ Open **Settings** and paste a key for any provider. Keys are stored in your **OS
 
 ---
 
-## 🧭 How It Works
+## How It Works
 
 ```mermaid
 flowchart LR
@@ -295,59 +273,19 @@ flowchart LR
     H --> I
 ```
 
-1. **Configure** your crawl — URL, depth, concurrency, rate limit, extraction options.
-2. **Crawl** with the local engine or Bright Data (pause/resume supported).
-3. **Review** data across the results tabs — Pages, Links, Images, Issues, Issue list, Sitemap, Semantic, Redirects, Hreflang, Duplicates, Extractions, SERP, Map, GEO, Perf, Competitors and Gaps.
-4. **Analyze** with your AI provider — severity-scored issues with fix suggestions.
-5. **Score for AI search** in the GEO tab, check your `llms.txt`, then **visualize** as a treemap, compare crawls, and connect GSC for orphan-page detection.
-6. **Export** results as CSV or JSON, or generate a client-ready PDF report.
+The crawler stores pages, links and images together. You can revisit a crawl, compare it with an earlier one, or open **All reports** to score pages for AI search in **GEO**. AI recommendations are optional. Configure a provider in **Settings** if you want suggested edits.
 
----
+## Which crawl engine should I use?
 
-## 🆚 How Serpent Compares
+| Engine | When to use it | Requirements |
+| --- | --- | --- |
+| Local | Start here for a standard crawl. Enable JS rendering for pages that build their content in the browser. | Runs on your computer without an API key. |
+| Web Unlocker | Check pages through Bright Data when the local engine cannot fetch them reliably. | Bright Data account and zone. Requests can incur charges. |
+| JS Browser | Render a JavaScript application using a remote browser. | Bright Data Browser API access. Usage can incur charges. |
 
-| Feature | Serpent | Typical Crawler |
-|---------|:-------:|:--------------:|
-| Price | **Free / Open Source** | Paid annual license |
-| URL limit (free tier) | **Unlimited** | Capped |
-| AI analysis | ✅ Multi-LLM (5 providers) | ❌ |
-| AI issue recommendations + auto-fixes | ✅ | ❌ |
-| Issue severity scoring | ✅ | ✅ |
-| Structured data / JSON-LD | ✅ Extraction + validation | ✅ |
-| Open Graph / Twitter Cards | ✅ | ✅ |
-| Security headers | ✅ HSTS, CSP, X-Frame, X-Content-Type | ❌ |
-| Google Search Console | ✅ OAuth + orphan detection | ✅ (paid) |
-| Site visualization | ✅ Treemap with issue heat map | ❌ |
-| Crawl comparison | ✅ | ✅ |
-| Link equity / PageRank | ✅ Built-in scoring | ❌ |
-| Redirect chains | ✅ | ✅ |
-| Hreflang validation | ✅ | ✅ |
-| Custom extraction | ✅ CSS selectors | ✅ CSS/XPath/Regex |
-| Duplicate detection | ✅ Exact + near-duplicate (simhash) | ✅ Near-duplicate |
-| Semantic similarity (embeddings) | ✅ Gemini / OpenAI / local Ollama | ✅ |
-| Semantic search over a crawl | ✅ | ✅ |
-| Uncrawlable link detection | ✅ | ✅ |
-| JS rendering | ✅ Chromium built-in | ✅ (external browser) |
-| Bot-protection bypass | ✅ Bright Data | ❌ |
-| SERP analysis | ✅ Bright Data | ❌ |
-| Cost monitoring | ✅ Real-time | N/A |
-| GEO / AEO readiness scoring | ✅ 4-axis score per page | ❌ |
-| `llms.txt` validation | ✅ Structure + link coverage | ❌ |
-| Accessibility (WCAG) | ✅ 14 static rules, no contrast | ✅ axe-core, incl. contrast |
-| Performance scoring | ✅ Built-in, no API quota | ✅ (Lighthouse/PSI) |
-| Competitor discovery + content gaps | ✅ Bright Data | ❌ |
-| PDF client reports | ✅ | ❌ |
-| MCP server (AI agents) | ✅ | ✅ |
-| N-gram phrase analysis | ✅ | ✅ |
-| XLSX export | ✅ | ✅ |
-| Plugin tabs | ✅ Sandboxed JS files | ❌ |
-| Local data storage | ✅ SQLite | ✅ |
-| Cross-platform | ✅ Win/Mac/Linux | ✅ Win/Mac/Linux |
-| Open source | ✅ MIT | ❌ |
+For a paid crawl, try a few URLs first and review the results before increasing the URL and cost limits.
 
----
-
-## 🧩 Plugins
+## Plugins
 
 A plugin is one JavaScript file. This one is complete:
 
@@ -370,13 +308,13 @@ serpent.register({
 });
 ```
 
-Open the **Plugins** tab, click **Open plugins folder**, save the file there and press **Reload**. **Add example plugins** installs two working ones to start from.
+Select **All reports** and **Plugins**, click **Open plugins folder**, save the file there and press **Reload**. **Add example plugins** installs two working ones to start from.
 
 Plugins run in a sandboxed frame: no network, no Node.js, no access to API keys or other crawls. The API, the data fields and the limits are in **[docs/PLUGINS.md](docs/PLUGINS.md)**.
 
 ---
 
-## 🤖 MCP Server
+## MCP server
 
 Serpent runs a built-in **Model Context Protocol** server at **`http://127.0.0.1:7777/mcp`** while the app is open. AI assistants like Claude Desktop can drive crawls and query results directly — no manual export.
 
@@ -427,7 +365,7 @@ npx @modelcontextprotocol/inspector http://127.0.0.1:7777/mcp
 
 ---
 
-## 🛠️ Tech Stack
+## Tech Stack
 
 | Layer | Tools |
 |-------|-------|
@@ -442,7 +380,7 @@ npx @modelcontextprotocol/inspector http://127.0.0.1:7777/mcp
 
 ---
 
-## 🗂️ Project Structure
+## Project Structure
 
 ```
 serpent/
@@ -475,16 +413,14 @@ serpent/
 
 ---
 
-## 🧪 Testing
+## Testing
 
 ```bash
 npm test             # unit tests (Vitest)
 npm run test:e2e     # end-to-end tests (Playwright, runs inside Electron)
 ```
 
-> **Note:** `npm test` exercises the pure-logic suites under the system Node runtime. The DB-backed suites require the native `better-sqlite3` binary built for Electron's ABI and are covered by the Playwright e2e suite instead — that's expected, not a defect.
-
----
+Unit tests run under Node.js. The app and end-to-end tests run under Electron. Both use `better-sqlite3`, which requires a different native binary for each runtime. Follow the [native module setup](AGENTS.md#read-this-before-you-run-the-test-suite) before switching runtimes.
 
 ## Contributing
 
@@ -501,13 +437,13 @@ Contributions are welcome! Please open an issue first to discuss substantial cha
 ## License & Privacy
 
 - **License:** [MIT](LICENSE) © 2026 [Daniel Shashko](https://organikpi.com)
-- **Privacy:** [Privacy Policy](PRIVACY_POLICY.md) — Serpent collects **zero** user data. All processing is local.
+- **Privacy** · [Read what stays on your device and what goes to external services](PRIVACY_POLICY.md).
 
 ---
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+Check the release notes for the signing status and checksums of each installer.
 
 **Team roles**
 
@@ -527,11 +463,6 @@ person installing or operating it. Optional integrations that do reach the netwo
 (Bright Data, Google Search Console, and the OpenAI / Anthropic / Google / OpenRouter AI
 providers) are off by default, require you to supply your own API key, and are listed
 with their destinations in the Privacy Policy.
-
-> **Status:** the SignPath Foundation application is pending. Until it is approved,
-> release binaries are unsigned: Windows SmartScreen warns on first run, and macOS
-> Gatekeeper refuses to open the app until you right-click → *Open*. SignPath signs
-> Windows binaries only, so macOS and Linux builds stay unsigned either way.
 
 ---
 
