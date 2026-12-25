@@ -13,6 +13,7 @@ import {
   insertPage,
   insertLinks,
   insertImages,
+  insertRedirects,
   getPagesByCrawl,
   getImagesByCrawl,
   getImagesMissingAlt,
@@ -421,6 +422,15 @@ describe('runPostCrawlChecks', () => {
     expect(issues.get('broken_internal_links')).toBeUndefined();
     expect(issues.get('non_indexable_in_sitemap')?.sort()).toEqual([`${SITE}/noindex`, `${SITE}/old`]);
     expect(issues.get('not_in_sitemap')).toEqual([`${SITE}/unlisted`]);
+  });
+
+  it('compares against the sitemap of the origin a redirecting start URL lands on', async () => {
+    insertCrawl({ id: CRAWL, mode: 'local', startUrl: 'https://apex.example.com', startTime: new Date().toISOString(), endTime: null, status: 'completed', configJson: '{"mode":"spider"}', totalUrls: 0, completedUrls: 0, totalSpendUsd: 0, locked: false });
+    insertRedirects([{ id: 'r1', crawlId: CRAWL, sourceUrl: 'https://apex.example.com/', targetUrl: `${SITE}/`, statusCode: 301, hopNumber: 0, finalUrl: `${SITE}/` }]);
+    seedSite();
+    const summary = await runPostCrawlChecks(CRAWL, { probe: probeStub({}), sitemapDeps: sitemapDeps(SITEMAP_FILES) });
+    expect(summary.sitemap?.found).toBe(true);
+    expect(byUrl().get(`${SITE}/about`)?.inSitemap).toBeTruthy();
   });
 
   it('raises no sitemap issue when the site publishes no sitemap', async () => {

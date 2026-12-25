@@ -13,7 +13,7 @@ import {
   HreflangData,
   CustomExtractionResult,
 } from '../types/index';
-import { crawlPageLocal } from './crawler-local';
+import { crawlPageLocal, isSameAuthScope, type CrawlResult } from './crawler-local';
 import { CostTracker } from './cost-tracker';
 import {
   insertCrawl,
@@ -28,15 +28,34 @@ import {
   getCrawledUrls,
   getUncrawledLinkTargets,
   getLatestIncompleteCrawl,
+  getRedirectDestination,
 } from './database';
 import { parseRobotsTxt, checkPath, type RobotsRuleSet } from './robots-tester';
 import { robotsTokenForUserAgent } from './robots-ua';
-import { compilePatterns, urlPassesFilters, stripQueryParams, startPathPrefix, isWithinStartPath, SimpleCookieJar } from './crawl-filters';
+import { compilePatterns, urlPassesFilters, stripQueryParams, startPathPrefix, isWithinStartPath, isSameSite, SimpleCookieJar } from './crawl-filters';
 
 // ─── Robots.txt enforcement (delegated to robots-tester.ts) ────────────────────
 // Re-exported here so existing callers (and tests) keep working.
 export { parseRobotsTxt, checkPath } from './robots-tester';
 export type { RobotsRuleSet } from './robots-tester';
+
+// A 429 or 503 is a request to slow down, so the local engine asks again before
+// it reports the page as broken. The paid engines are left alone: a retry there
+// is another billed request.
+const BUSY_RETRIES = 2;
+const MAX_RETRY_WAIT_MS = 10_000;
+/** Pages in a row that stayed busy through every retry before retrying is given up. */
+const MAX_BUSY_STREAK = 5;
+
+/** How long to wait before retrying, or null when the server asks for longer than is worth holding a crawl. */
+export function retryDelayMs(retryAfter: string | null | undefined, attempt: number, now = Date.now()): number | null {
+  const fallback = 1000 * 2 ** attempt;
+  const value = retryAfter?.trim();
+  if (!value) return fallback;
+  const wait = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - now;
+  if (Number.isNaN(wait)) return fallback;
+  return wait > MAX_RETRY_WAIT_MS ? null : Math.max(wait, 0);
+}
 
 export class CrawlOrchestrator extends EventEmitter {
   private queue: PQueue | null = null;
@@ -68,6 +87,7 @@ export class CrawlOrchestrator extends EventEmitter {
   // when the first task runs before its siblings are enqueued.
   private minRequestIntervalMs = 0;
   private nextRequestSlot = 0;
+  private busyStreak = 0;
 
   private async rateLimitGate(): Promise<void> {
     if (this.minRequestIntervalMs <= 0) return;
@@ -98,6 +118,44 @@ export class CrawlOrchestrator extends EventEmitter {
       }
     } catch {
       this.robotsRules = { agent: '*', rules: [] }; // Fetch failed = all allowed
+    }
+  }
+
+  /** Move the crawl to the origin its start URL redirects to, when that is the same site. */
+  private async followSeedRedirect(seedUrl: string, finalUrl: string): Promise<boolean> {
+    if (!isSameSite(seedUrl, finalUrl)) return false;
+    const origin = new URL(finalUrl).origin;
+    if (origin === this.baseOrigin) return false;
+    this.baseOrigin = origin;
+    // Basic auth stays with the host it was entered for, here as in the fetcher.
+    if (this.config?.authUser && !isSameAuthScope(seedUrl, finalUrl)) {
+      this.config = { ...this.config, authUser: undefined, authPass: undefined };
+    }
+    if (this.config?.respectRobots) await this.loadRobots(origin, this.config.customRobotsTxt);
+    return true;
+  }
+
+  private async crawlLocalWithRetry(url: string, depth: number): Promise<CrawlResult> {
+    const crawlId = this.crawlId;
+    for (let attempt = 0; ; attempt++) {
+      const result = await crawlPageLocal(url, crawlId, depth, this.config!, this.baseOrigin, this.cookieJar ?? undefined);
+      const busy = result.page.statusCode === 429 || result.page.statusCode === 503;
+      if (!busy) {
+        this.busyStreak = 0;
+        return result;
+      }
+      const wait = attempt < BUSY_RETRIES && this.busyStreak < MAX_BUSY_STREAK
+        ? retryDelayMs(result.retryAfter, attempt)
+        : null;
+      if (wait === null) {
+        this.busyStreak++;
+        return result;
+      }
+      await new Promise(resolve => setTimeout(resolve, wait));
+      // Stopped, or replaced by another crawl, while waiting.
+      const active = this.status === 'running' || this.status === 'paused';
+      if (!active || this.crawlId !== crawlId) return result;
+      await this.rateLimitGate();
     }
   }
 
@@ -184,6 +242,7 @@ export class CrawlOrchestrator extends EventEmitter {
     // governs concurrency here.
     this.minRequestIntervalMs = rps > 0 ? 1000 / rps : 0;
     this.nextRequestSlot = 0;
+    this.busyStreak = 0;
     this.queue = new PQueue({ concurrency, autoStart: true });
 
     if (config.mode === 'spider') {
@@ -336,6 +395,7 @@ export class CrawlOrchestrator extends EventEmitter {
     const rps2 = config.requestsPerSecond ?? 0;
     this.minRequestIntervalMs = rps2 > 0 ? 1000 / rps2 : 0;
     this.nextRequestSlot = 0;
+    this.busyStreak = 0;
     this.queue = new PQueue({ concurrency, autoStart: true });
 
     // Re-enqueue the start URL(s) — enqueueUrl will skip already-visited —
@@ -345,6 +405,10 @@ export class CrawlOrchestrator extends EventEmitter {
     // the crawl wedges in 'running' forever.
     if (config.mode === 'spider') {
       this.enqueueUrl(config.startUrl, 0);
+      baseUrl.hash = '';
+      const seed = baseUrl.toString();
+      const landing = getRedirectDestination(this.crawlId, seed);
+      if (landing && await this.followSeedRedirect(seed, landing)) this.enqueueUrl(landing, 0);
       for (const { url, depth } of getUncrawledLinkTargets(this.crawlId)) {
         this.enqueueUrl(url, depth);
       }
@@ -482,7 +546,9 @@ export class CrawlOrchestrator extends EventEmitter {
       let result: Awaited<ReturnType<typeof crawlPageLocal>>;
 
       if (this.config.engine === 'local') {
-        result = await crawlPageLocal(url, this.crawlId, depth, this.config, this.baseOrigin, this.cookieJar ?? undefined);
+        result = await this.crawlLocalWithRetry(url, depth);
+        // Another crawl took over while this one waited to retry.
+        if (result.page.crawlId !== this.crawlId) return;
       } else if (this.config.engine === 'brightdata-browser') {
         if (!this.bdBrowserAuth) {
           this.emit('error', new Error('Bright Data Browser API credentials not configured'));
@@ -521,6 +587,13 @@ export class CrawlOrchestrator extends EventEmitter {
 
       // Spider mode: enqueue discovered URLs FIRST (before DB ops that might fail)
       if (this.config.mode === 'spider') {
+        // A start URL that redirects (example.com to www.example.com) would
+        // otherwise leave every page of the real site out of scope. The landing
+        // page takes the seed's place, so it is queued at the same depth.
+        const landing = result.redirectChain.at(-1)?.url;
+        if (depth === 0 && landing && await this.followSeedRedirect(url, landing)) {
+          this.enqueueUrl(landing, 0);
+        }
         for (const discoveredUrl of result.discoveredUrls) {
           this.enqueueUrl(discoveredUrl, depth + 1);
         }

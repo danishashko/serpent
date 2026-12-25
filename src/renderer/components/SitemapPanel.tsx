@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { PageData, SitemapAnalysisResult } from '../../types/index';
+import { landingPage } from '../lib/landing-page';
 
 interface Props {
   crawlId: string | null;
@@ -8,7 +9,8 @@ interface Props {
 
 export default function SitemapPanel({ crawlId, pages }: Props): React.ReactElement {
   const origin = useMemo(() => {
-    for (const p of pages) {
+    const landing = landingPage(pages);
+    for (const p of landing ? [landing, ...pages] : pages) {
       try {
         const u = new URL(p.url);
         return `${u.protocol}//${u.host}`;

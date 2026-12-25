@@ -8,6 +8,7 @@ import { SimpleCookieJar } from './crawl-filters';
 import { simhash64 } from './simhash';
 import { extractUncrawlableLinks } from './uncrawlable-links';
 import { auditAccessibility, countByImpact } from './accessibility';
+import { countTitles, decodeHtml, documentBase, isPageIndexable, pointsElsewhere, readCanonical, readRobotsDirectives, visibleText } from './page-signals';
 
 // Approximate pixel widths per character (Arial 13px, common browser default)
 const AVG_CHAR_PX = 7.2;
@@ -78,35 +79,6 @@ function estimatePixelWidth(text: string): number {
   return Math.round(text.length * AVG_CHAR_PX);
 }
 
-function normalizeUrlForComparison(url: string): string {
-  try {
-    const parsed = new URL(url);
-    let path = parsed.pathname;
-    // Strip trailing slash (except root "/")
-    if (path.length > 1 && path.endsWith('/')) path = path.slice(0, -1);
-    return `${parsed.protocol}//${parsed.host.toLowerCase()}${path}${parsed.search}`;
-  } catch {
-    return url.toLowerCase().replace(/\/+$/, '');
-  }
-}
-
-function isIndexable(statusCode: number | null, canonical: string | null, pageUrl: string, robotsMeta: string | null): boolean {
-  if (!statusCode || statusCode < 200 || statusCode >= 300) return false;
-  if (canonical) {
-    // Resolve relative canonicals (e.g. "/path/") against the page URL before comparing
-    let resolvedCanonical = canonical;
-    try { resolvedCanonical = new URL(canonical, pageUrl).toString(); } catch { /* keep raw */ }
-    if (normalizeUrlForComparison(resolvedCanonical) !== normalizeUrlForComparison(pageUrl)) return false;
-  }
-  if (robotsMeta && (robotsMeta.includes('noindex') || robotsMeta.includes('none'))) return false;
-  return true;
-}
-
-function extractWordCount($: cheerio.CheerioAPI): number {
-  const bodyText = $('body').text().replace(/\s+/g, ' ').trim();
-  return bodyText.split(' ').filter(w => w.length > 0).length;
-}
-
 export interface CrawlResult {
   page: PageData;
   links: LinkData[];
@@ -116,6 +88,8 @@ export interface CrawlResult {
   hreflang: { hreflang: string; href: string }[];
   contentHash: string | null;
   customExtractions: { name: string; selector: string; value: string | null }[];
+  /** Retry-After header, when the server sent one with a 429 or 503. */
+  retryAfter?: string | null;
 }
 
 export interface RenderedPage {
@@ -173,7 +147,7 @@ export async function crawlPageLocal(
           maxContentLength: MAX_RESPONSE_BYTES,
           maxBodyLength: MAX_RESPONSE_BYTES,
           headers: buildRequestHeaders(config, currentUrl, cookieJar, url),
-          responseType: 'text',
+          responseType: 'arraybuffer', // decoded below, once the charset is known
           validateStatus: () => true, // Don't throw on 4xx/5xx
         });
         response = resp;
@@ -201,8 +175,9 @@ export async function crawlPageLocal(
       statusCode = response!.status;
       responseHeaders = response!.headers as Record<string, unknown>;
       contentType = response!.headers['content-type'] || null;
-      html = response!.data as string;
-      pageSizeBytes = Buffer.byteLength(html, 'utf8');
+      const body = response!.data as Uint8Array | string;
+      pageSizeBytes = typeof body === 'string' ? Buffer.byteLength(body, 'utf8') : body.byteLength;
+      if (contentType?.toLowerCase().includes('text/html')) html = decodeHtml(body, contentType);
     } catch (err: unknown) {
       responseTimeMs = Date.now() - startTime;
       const axErr = err as { response?: AxiosResponse; code?: string };
@@ -233,6 +208,7 @@ export async function crawlPageLocal(
     statusCode = redirectChain[0].statusCode;
     html = '';
     contentType = null;
+    responseHeaders = null; // these belong to the destination, not to this URL
     pageSizeBytes = 0;
     // Queue the final redirect destination for its own crawl if it's internal
     const finalUrl = redirectChain[redirectChain.length - 1].url;
@@ -247,6 +223,7 @@ export async function crawlPageLocal(
   let title: string | null = null;
   let titleLength: number | null = null;
   let titlePixelWidth: number | null = null;
+  let titleCount: number | null = null;
   let metaDescription: string | null = null;
   let metaDescLength: number | null = null;
   let metaDescPixelWidth: number | null = null;
@@ -291,6 +268,8 @@ export async function crawlPageLocal(
 
   if (html && isHTML) {
     const $ = cheerio.load(html);
+    const base = documentBase($, url);
+    const bodyText = visibleText($);
 
     // Static WCAG rules over the same parsed document. Not gated on a config
     // flag: it needs no extra request and no render pass, so the cost is one
@@ -304,6 +283,7 @@ export async function crawlPageLocal(
     // Title
     if (config.extractTitles) {
       title = $('title').first().text().trim() || null;
+      titleCount = countTitles($);
       if (title) {
         titleLength = title.length;
         titlePixelWidth = estimatePixelWidth(title);
@@ -312,13 +292,13 @@ export async function crawlPageLocal(
 
     // Meta description
     if (config.extractMeta) {
-      metaDescription = $('meta[name="description"]').attr('content')?.trim() || null;
+      metaDescription = $('meta[name="description" i]').attr('content')?.trim() || null;
       if (metaDescription) {
         metaDescLength = metaDescription.length;
         metaDescPixelWidth = estimatePixelWidth(metaDescription);
       }
-      robotsMeta = $('meta[name="robots"]').attr('content')?.toLowerCase() || null;
-      metaKeywords = $('meta[name="keywords"]').attr('content')?.trim() || null;
+      robotsMeta = readRobotsDirectives($, responseHeaders);
+      metaKeywords = $('meta[name="keywords" i]').attr('content')?.trim() || null;
     }
 
     // Open Graph meta tags
@@ -328,10 +308,10 @@ export async function crawlPageLocal(
     ogType = $('meta[property="og:type"]').attr('content')?.trim() || null;
 
     // Twitter Card meta tags
-    twitterCard = $('meta[name="twitter:card"]').attr('content')?.trim() || null;
-    twitterTitle = $('meta[name="twitter:title"]').attr('content')?.trim() || null;
-    twitterDescription = $('meta[name="twitter:description"]').attr('content')?.trim() || null;
-    twitterImage = $('meta[name="twitter:image"]').attr('content')?.trim() || null;
+    twitterCard = $('meta[name="twitter:card" i]').attr('content')?.trim() || null;
+    twitterTitle = $('meta[name="twitter:title" i]').attr('content')?.trim() || null;
+    twitterDescription = $('meta[name="twitter:description" i]').attr('content')?.trim() || null;
+    twitterImage = $('meta[name="twitter:image" i]').attr('content')?.trim() || null;
 
     // Headings
     if (config.extractHeadings) {
@@ -345,31 +325,18 @@ export async function crawlPageLocal(
 
     // Canonical
     if (config.extractCanonicals) {
-      const canonicalLink = $('link[rel="canonical"]').attr('href')?.trim() || null;
-      // Also check HTTP header (via Link header if available)
-      const linkHeader = response?.headers?.['link'] as string | undefined;
-      if (linkHeader) {
-        const match = linkHeader.match(/<([^>]+)>;\s*rel="canonical"/i);
-        if (match) canonicalUrl = match[1];
-      }
-      if (!canonicalUrl && canonicalLink) canonicalUrl = canonicalLink;
-      // Resolve relative canonicals (e.g. "/path/") against the page URL before comparing
-      let resolvedCanonical: string | null = canonicalUrl;
-      if (canonicalUrl) {
-        try { resolvedCanonical = new URL(canonicalUrl, url).toString(); } catch { /* keep raw */ }
-      }
-      isCanonicalized = !!resolvedCanonical && normalizeUrlForComparison(resolvedCanonical) !== normalizeUrlForComparison(url);
+      canonicalUrl = readCanonical($, responseHeaders);
+      isCanonicalized = pointsElsewhere(canonicalUrl, url, base);
     }
 
     // Word count + text ratio
-    wordCount = extractWordCount($);
-    const normalizedBody = $('body').text().replace(/\s+/g, ' ').trim();
-    textRatio = html.length > 0 ? Math.round((normalizedBody.length / html.length) * 100 * 10) / 10 : null;
+    wordCount = bodyText.split(' ').filter(w => w.length > 0).length;
+    textRatio = html.length > 0 ? Math.round((bodyText.length / html.length) * 100 * 10) / 10 : null;
 
     // Body text is only kept when asked for — it is the single biggest thing we
     // could add to the database, and most crawls never need it.
     if (config.extractBodyText) {
-      storedBodyText = normalizedBody.slice(0, MAX_BODY_TEXT_CHARS) || null;
+      storedBodyText = bodyText.slice(0, MAX_BODY_TEXT_CHARS) || null;
     }
 
     // Links
@@ -379,7 +346,7 @@ export async function crawlPageLocal(
         if (!href || href.startsWith('mailto:') || href.startsWith('tel:') || href.startsWith('javascript:') || href === '#') return;
 
         try {
-          const resolved = new URL(href, url);
+          const resolved = new URL(href, base);
           // Strip hash
           resolved.hash = '';
           const targetUrl = resolved.toString();
@@ -410,7 +377,7 @@ export async function crawlPageLocal(
 
       // Links that exist in the HTML but don't follow Google's crawlable-link
       // guidance. Reported only — never added to discoveredUrls.
-      const uncrawlable = extractUncrawlableLinks($, crawlId, url, baseOrigin);
+      const uncrawlable = extractUncrawlableLinks($, crawlId, url, baseOrigin, base);
       links.push(...uncrawlable);
       uncrawlableOutlinks = uncrawlable.filter(l => l.isInternal).length;
     }
@@ -423,7 +390,7 @@ export async function crawlPageLocal(
           const raw = $(el).attr(attr)?.trim();
           if (!raw) continue;
           try {
-            const candidate = new URL(raw, url).toString();
+            const candidate = new URL(raw, base).toString();
             if (!candidate.startsWith('data:')) { resolvedSrc = candidate; break; }
           } catch {
             // invalid URL in this candidate — try the next one
@@ -454,7 +421,7 @@ export async function crawlPageLocal(
         const href = $(el).attr('href')?.trim();
         if (lang && href) {
           try {
-            const resolvedHref = new URL(href, url).toString();
+            const resolvedHref = new URL(href, base).toString();
             hreflangEntries.push({ hreflang: lang, href: resolvedHref });
           } catch {
             hreflangEntries.push({ hreflang: lang, href: href });
@@ -464,7 +431,6 @@ export async function crawlPageLocal(
     }
 
     // Content hash (SHA-256 of normalized body text for duplicate detection)
-    const bodyText = $('body').text().replace(/\s+/g, ' ').trim();
     if (bodyText.length > 0) {
       contentHash = createHash('sha256').update(bodyText).digest('hex');
       simhash = simhash64(bodyText);
@@ -543,6 +509,9 @@ export async function crawlPageLocal(
     }
   }
 
+  // The header also applies to files without markup, and when meta extraction is off.
+  robotsMeta ??= readRobotsDirectives(null, responseHeaders);
+
   const page: PageData = {
     id: pageId,
     crawlId,
@@ -552,6 +521,7 @@ export async function crawlPageLocal(
     title,
     titleLength,
     titlePixelWidth,
+    titleCount,
     metaDescription,
     metaDescLength,
     metaDescPixelWidth,
@@ -560,7 +530,7 @@ export async function crawlPageLocal(
     wordCount,
     canonicalUrl,
     isCanonicalized,
-    isIndexable: isIndexable(statusCode, canonicalUrl, url, robotsMeta),
+    isIndexable: isPageIndexable(statusCode, isCanonicalized, robotsMeta),
     responseTimeMs,
     pageSizeBytes,
     crawlDepth: depth,
@@ -601,7 +571,7 @@ export async function crawlPageLocal(
     bodyText: storedBodyText,
   };
 
-  return { page, links, images, discoveredUrls, redirectChain, hreflang: hreflangEntries, contentHash, customExtractions: customExtractionResults };
+  return { page, links, images, discoveredUrls, redirectChain, hreflang: hreflangEntries, contentHash, customExtractions: customExtractionResults, retryAfter: responseHeaders?.['retry-after'] as string | undefined };
 }
 
 export function detectJsHeavySite(html: string): boolean {

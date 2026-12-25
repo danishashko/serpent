@@ -21,7 +21,7 @@ import type {
   LinkData,
   PageData,
 } from '../../types/index';
-import { isGoneStatus, isHtmlPage } from '../../types/index';
+import { hasRobotsDirective, isGoneStatus, isHtmlPage } from '../../types/index';
 import { hammingDistanceHex, NEAR_DUPLICATE_MAX_DISTANCE } from '../../main/simhash';
 
 // Configurable thresholds (mirror SF defaults).
@@ -106,7 +106,7 @@ export const DETECTORS: Detector[] = [
     (p) => p.statusCode === 200 && (p.titlePixelWidth ?? 0) > TITLE_MAX_PIXELS),
   d('multiple_titles', 'page_titles', 'warning', 'Multiple Title Tags',
     'Page has more than one <title> — only the first is honoured by Google.',
-    (p) => p.statusCode === 200 && p.title != null && p.title.includes('|||MULTIPLE|||')),
+    (p) => p.statusCode === 200 && (p.titleCount ?? 0) > 1),
 
   // ── Meta description
   d('missing_meta_description', 'meta_description', 'warning', 'Missing Meta Description',
@@ -152,11 +152,13 @@ export const DETECTORS: Detector[] = [
 
   // ── Directives
   d('noindex', 'directives', 'info', 'Noindex',
-    'Page declares meta robots noindex (intentional or accidental).',
-    (p) => /noindex/i.test(p.robotsDirectives ?? '')),
+    'Page declares noindex in a robots meta tag or the X-Robots-Tag header (intentional or accidental).',
+    (p) => hasRobotsDirective(p.robotsDirectives, 'noindex'),
+    true),
   d('nofollow', 'directives', 'info', 'Nofollow',
-    'Page declares meta robots nofollow.',
-    (p) => /nofollow/i.test(p.robotsDirectives ?? '')),
+    'Page declares nofollow in a robots meta tag or the X-Robots-Tag header.',
+    (p) => hasRobotsDirective(p.robotsDirectives, 'nofollow'),
+    true),
 
   // ── URLs
   d('url_too_long', 'urls', 'opportunity', 'URL Over 115 Characters',

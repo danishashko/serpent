@@ -39,6 +39,7 @@ export const session = {
     webRequest: {
       onBeforeSendHeaders: () => {},
       onHeadersReceived: () => {},
+      onBeforeRedirect: () => {},
     },
   },
 };

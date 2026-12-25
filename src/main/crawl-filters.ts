@@ -83,6 +83,21 @@ export function isWithinStartPath(pathname: string, prefix: string): boolean {
   return pathname.startsWith(prefix);
 }
 
+/**
+ * Whether a start URL and the page it redirects to are the same site: equal
+ * hosts once "www." is ignored, or one a subdomain of the other. Covers
+ * http to https, example.com to www.example.com and example.com to
+ * shop.example.com. An unrelated domain is never the same site.
+ */
+export function isSameSite(a: string, b: string): boolean {
+  try {
+    const [hostA, hostB] = [a, b].map(u => new URL(u).hostname.replace(/^www\./, ''));
+    return hostA === hostB || hostA.endsWith('.' + hostB) || hostB.endsWith('.' + hostA);
+  } catch {
+    return false;
+  }
+}
+
 // ─── Minimal per-crawl cookie jar ─────────────────────────────────────────────
 // Stores name=value per host, ignoring path/expiry/secure attributes — enough
 // to hold a session across an authenticated crawl. Never persisted.

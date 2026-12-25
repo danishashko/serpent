@@ -79,6 +79,8 @@ export interface PageData {
   title: string | null;
   titleLength: number | null;
   titlePixelWidth: number | null;
+  /** <title> tags on the page, not counting those inside an <svg>. Null on crawls saved by older versions. */
+  titleCount?: number | null;
   metaDescription: string | null;
   metaDescLength: number | null;
   metaDescPixelWidth: number | null;
@@ -189,6 +191,16 @@ export function isGoneStatus(status: number | null | undefined): boolean {
 export function isHtmlPage(p: { statusCode: number | null; contentType: string | null }): boolean {
   if (p.contentType == null) return true;
   return p.contentType.toLowerCase().includes('text/html');
+}
+
+/**
+ * Whether a robots string carries a rule, either by name or through "none"
+ * (noindex plus nofollow). Rules with a value are dropped first: the "none" in
+ * "max-image-preview:none" says nothing about indexing.
+ */
+export function hasRobotsDirective(directives: string | null | undefined, rule: 'noindex' | 'nofollow'): boolean {
+  const words = (directives ?? '').toLowerCase().replace(/[\w-]+\s*:\s*[^\s,;]+/g, ' ').split(/[\s,;]+/);
+  return words.includes(rule) || words.includes('none');
 }
 
 /** Whether a link follows Google's crawlable-link guidance. */

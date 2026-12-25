@@ -231,6 +231,7 @@ function createTables(): void {
   // SF-parity columns — migration for existing DBs
   const newColumns = [
     'ALTER TABLE pages ADD COLUMN h1_length INTEGER',
+    'ALTER TABLE pages ADD COLUMN title_count INTEGER',
     'ALTER TABLE pages ADD COLUMN h2_length INTEGER',
     'ALTER TABLE pages ADD COLUMN h1_count INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE pages ADD COLUMN h2_count INTEGER NOT NULL DEFAULT 0',
@@ -506,7 +507,7 @@ export function insertPage(page: PageData): void {
       schema_types, schema_json, schema_errors, has_structured_data,
       has_hsts, has_csp, x_frame_options, x_content_type_options, image_count, link_score, simhash,
       uncrawlable_outlinks, body_text,
-      a11y_score, a11y_critical, a11y_serious, a11y_violations
+      a11y_score, a11y_critical, a11y_serious, a11y_violations, title_count
     ) VALUES (
       @id, @crawlId, @url, @statusCode, @contentType,
       @title, @titleLength, @titlePixelWidth,
@@ -519,7 +520,7 @@ export function insertPage(page: PageData): void {
       @schemaTypes, @schemaJson, @schemaErrors, @hasStructuredData,
       @hasHSTS, @hasCSP, @xFrameOptions, @xContentTypeOptions, @imageCount, @linkScore, @simhash,
       @uncrawlableOutlinks, @bodyText,
-      @a11yScore, @a11yCritical, @a11ySerious, @a11yViolations
+      @a11yScore, @a11yCritical, @a11ySerious, @a11yViolations, @titleCount
     )
   `).run({
     id: page.id,
@@ -577,6 +578,7 @@ export function insertPage(page: PageData): void {
     a11yCritical: page.a11yCritical ?? 0,
     a11ySerious: page.a11ySerious ?? 0,
     a11yViolations: page.a11yViolations ?? null,
+    titleCount: page.titleCount ?? null,
   });
 }
 
@@ -610,7 +612,7 @@ export function getUncrawledLinkTargets(crawlId: string): { url: string; depth: 
 export function getPagesByCrawl(crawlId: string): PageData[] {
   return db.prepare(`
     SELECT id, crawl_id as crawlId, url, status_code as statusCode, content_type as contentType,
-      title, title_length as titleLength, title_pixel_width as titlePixelWidth,
+      title, title_length as titleLength, title_pixel_width as titlePixelWidth, title_count as titleCount,
       meta_description as metaDescription, meta_desc_length as metaDescLength,
       meta_desc_pixel_width as metaDescPixelWidth, h1, h2,
       word_count as wordCount, canonical_url as canonicalUrl,
@@ -986,6 +988,13 @@ export function getRedirectsByCrawl(crawlId: string): RedirectData[] {
       status_code as statusCode, hop_number as hopNumber, final_url as finalUrl
     FROM redirects WHERE crawl_id = ? ORDER BY source_url, hop_number
   `).all(crawlId) as RedirectData[];
+}
+
+/** Where a crawled URL finally landed, or null when it did not redirect. */
+export function getRedirectDestination(crawlId: string, url: string): string | null {
+  const row = db.prepare('SELECT final_url as finalUrl FROM redirects WHERE crawl_id = ? AND source_url = ? LIMIT 1')
+    .get(crawlId, url) as { finalUrl: string } | undefined;
+  return row?.finalUrl ?? null;
 }
 
 // ----- Hreflang operations -----

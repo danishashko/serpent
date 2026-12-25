@@ -13,12 +13,27 @@ const cli = process.env.SERPENT_TEST_CLI || fileURLToPath(new URL('../dist/index
 const execute = promisify(execFile);
 const requests = [];
 let origin;
+let apex;
+let busyHits = 0;
 
 const server = createServer(({ url }, res) => {
   requests.push(url);
   if (url === '/robots.txt') return res.end('User-agent: *\nDisallow: /private\n');
   if (url === '/redirect') return res.writeHead(301, { Location: '/leaf' }).end();
   if (url === '/drop') return res.destroy();
+  if (url === '/busy') {
+    res.setHeader('Content-Type', 'text/html');
+    if (busyHits++ === 0) return res.writeHead(503, { 'Retry-After': '0' }).end('busy');
+    return res.end('<title>Recovered</title><h1>Recovered</h1><a href="/leaf">Leaf</a>');
+  }
+  if (url === '/latin') {
+    res.setHeader('Content-Type', 'text/html; charset=iso-8859-1');
+    return res.end(Buffer.from('<title>Caf\u00e9</title><h1>Caf\u00e9</h1>', 'latin1'));
+  }
+  if (url === '/blocked-by-header') {
+    res.writeHead(200, { 'Content-Type': 'text/html', 'X-Robots-Tag': 'noindex' });
+    return res.end('<title>Hidden</title><h1>Hidden</h1>');
+  }
   if (url === '/guide.pdf') return res.writeHead(200, { 'Content-Type': 'application/pdf' }).end('%PDF-1.4');
   res.setHeader('Content-Type', 'text/html; charset=UTF-8');
   if (url === '/') return res.end(`
@@ -30,14 +45,23 @@ const server = createServer(({ url }, res) => {
   res.writeHead(404).end();
 });
 
+// Stands in for example.com next to www.example.com: same site, other origin.
+const apexServer = createServer((req, res) => {
+  if (req.url === '/robots.txt') return res.writeHead(404).end();
+  res.writeHead(301, { Location: origin + req.url }).end();
+});
+
 before(async () => {
+  apexServer.listen(0, '127.0.0.1');
+  await once(apexServer, 'listening');
+  apex = `http://127.0.0.1:${apexServer.address().port}`;
   await access(cli);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   origin = `http://127.0.0.1:${server.address().port}`;
 });
-beforeEach(() => { requests.length = 0; });
-after(() => server.close());
+beforeEach(() => { requests.length = 0; busyHits = 0; });
+after(() => { server.close(); apexServer.close(); });
 
 async function run(expectedCode, ...args) {
   const result = await execute(process.execPath, [cli, ...args], {
@@ -80,6 +104,29 @@ test('audit cannot pass a CI check when the crawl only contains redirects', asyn
   await run(1, 'audit', origin + '/redirect', '--max-urls=1', '--fail-on', 'critical', '--no-link-checks');
   const report = JSON.parse(await run(0, 'crawl', origin + '/redirect', '--max-urls=1', '--json', '--no-link-checks'));
   assert.equal(report.pages[0].statusCode, 301);
+});
+
+test('a start URL that redirects to another origin of the site crawls that origin', async () => {
+  const { pages } = JSON.parse(await run(0, 'crawl', apex + '/', '--no-link-checks', '--json'));
+  assert.deepEqual(pages.map(p => [p.url, p.statusCode, p.crawlDepth]).sort(), [
+    [apex + '/', 301, 0], [origin + '/', 200, 0], [origin + '/guide.pdf', 200, 1],
+    [origin + '/leaf', 200, 2], [origin + '/untitled', 200, 1],
+  ].sort());
+  assert.ok(requests.includes('/robots.txt') && !requests.includes('/private'), 'uses the robots.txt of the landing origin');
+});
+
+test('a page that answers 503 once is crawled on the retry', async () => {
+  const { pages } = JSON.parse(await run(0, 'crawl', origin + '/busy', '--no-link-checks', '--json'));
+  assert.equal(pages.find(p => p.url === origin + '/busy').title, 'Recovered');
+  assert.ok(pages.some(p => p.url === origin + '/leaf'));
+});
+
+test('reads the declared charset and the X-Robots-Tag header', async () => {
+  const latin = JSON.parse(await run(0, 'crawl', origin + '/latin', '--no-link-checks', '--json'));
+  assert.equal(latin.pages[0].title, 'Caf\u00e9');
+  const blocked = JSON.parse(await run(0, 'audit', origin + '/blocked-by-header', '--no-link-checks', '--json'));
+  assert.equal(Boolean(blocked.pages[0].isIndexable), false);
+  assert.ok(blocked.issues.some(i => i.id === 'noindex'));
 });
 
 test('audit succeeds below the critical threshold', async () => {

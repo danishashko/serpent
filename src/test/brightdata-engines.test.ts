@@ -11,6 +11,7 @@ vi.mock('axios');
 
 type Engines = typeof import('../main/crawler-brightdata');
 let postUnlockerRequest: Engines['postUnlockerRequest'];
+let crawlPageBrightData: Engines['crawlPageBrightData'];
 let resolveBrowserAuth: Engines['resolveBrowserAuth'];
 let BD_UNLOCKER_MIN_TIMEOUT_MS: number;
 let axiosPost: MockedFunction<typeof axiosType.post>;
@@ -24,7 +25,7 @@ beforeAll(async () => {
   const axios = (await import('axios')).default;
   axiosPost = vi.mocked(axios.post);
   axiosGet = vi.mocked(axios.get);
-  ({ postUnlockerRequest, resolveBrowserAuth, BD_UNLOCKER_MIN_TIMEOUT_MS } = await import('../main/crawler-brightdata'));
+  ({ postUnlockerRequest, crawlPageBrightData, resolveBrowserAuth, BD_UNLOCKER_MIN_TIMEOUT_MS } = await import('../main/crawler-brightdata'));
 });
 
 beforeEach(() => {
@@ -44,7 +45,7 @@ describe('postUnlockerRequest', () => {
     expect(axiosPost).toHaveBeenCalledTimes(1);
     const [endpoint, body, options] = axiosPost.mock.calls[0];
     expect(endpoint).toBe('https://api.brightdata.com/request');
-    expect(body).toMatchObject({ zone: 'web_unlocker1', url: 'https://a.test/', format: 'json' });
+    expect(body).toMatchObject({ zone: 'web_unlocker1', url: 'https://a.test/', format: 'raw' });
     expect(options).toMatchObject({ timeout: 95_000, headers: { Authorization: 'Bearer KEY' } });
   });
 
@@ -67,6 +68,51 @@ describe('postUnlockerRequest', () => {
     const res = await postUnlockerRequest('KEY', 'z', 'https://a.test/', 90_000);
     expect(res.status).toBe(502);
     expect(axiosPost).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('crawlPageBrightData', () => {
+  const config = { extractTitles: true, extractMeta: true, extractLinks: true, extractCanonicals: true, timeout: 1000 } as never;
+  const crawl = (status: number, headers: Record<string, string>, data: Buffer) => {
+    axiosPost.mockResolvedValueOnce({ status, headers, data } as never);
+    return crawlPageBrightData('https://a.test/', 'c', 0, config, 'https://a.test', 'KEY', 'z');
+  };
+
+  it('reads the page status, headers and original charset', async () => {
+    const body = Buffer.concat([Buffer.from('<meta charset="shift_jis"><title>'), Buffer.from([0x93, 0xfa, 0x96, 0x7b]), Buffer.from('</title>')]);
+    const { page } = await crawl(200, { 'x-brd-status-code': '404', 'content-type': 'text/html', 'x-robots-tag': 'noindex' }, body);
+    expect(page).toMatchObject({ statusCode: 404, title: '日本', robotsDirectives: 'noindex', isIndexable: false });
+  });
+
+  it('records a redirect Bright Data followed', async () => {
+    const { page, redirectChain, discoveredUrls } = await crawl(200, { 'x-brd-status-code': '200', 'x-unblocker-redirected-to': 'https://a.test/new' }, Buffer.from('<title>New</title>'));
+    expect(page).toMatchObject({ statusCode: 301, title: null });
+    expect(redirectChain.map(hop => hop.url)).toEqual(['https://a.test/', 'https://a.test/new']);
+    expect(discoveredUrls).toEqual(['https://a.test/new']);
+  });
+
+  const gaveUp = (error: string) => ({ status: 200, headers: { 'x-brd-status-code': '502', 'x-brd-error-code': 'x', 'x-brd-error': error }, data: Buffer.alloc(0) });
+
+  it('retries a page Bright Data gave up on', async () => {
+    axiosPost.mockResolvedValueOnce(gaveUp('captcha or protection page found') as never);
+    const { page } = await crawl(200, { 'x-brd-status-code': '404' }, Buffer.from('<title>Missing</title>'));
+    expect(page.statusCode).toBe(404);
+    expect(axiosPost).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['response status was rejected: 403 status code', 403],
+    ['captcha or protection page found', 0],
+  ])('reports "%s" as %i, never as a 502 of the site', async (error, expected) => {
+    axiosPost.mockResolvedValueOnce(gaveUp(error) as never);
+    const reply = gaveUp(error);
+    const { page } = await crawl(reply.status, reply.headers, reply.data);
+    expect(page.statusCode).toBe(expected);
+  });
+
+  it('does not take an error from Bright Data itself for the page', async () => {
+    const { page } = await crawl(403, {}, Buffer.from('Access denied: zone_not_found'));
+    expect(page).toMatchObject({ statusCode: 403, title: null, wordCount: null });
   });
 });
 

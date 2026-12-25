@@ -20,6 +20,7 @@ import {
   getDistinctExternalLinkTargets,
   getDistinctImageUrls,
   getPagesByCrawl,
+  getRedirectDestination,
   recomputeLinkHealth,
   setLinkHealthSummary,
   setPagesInSitemap,
@@ -29,6 +30,7 @@ import {
 import type { LinkHealthTotals } from './database';
 import { isPrivateHost, probeUrlStatuses } from './external-link-checker';
 import type { ProbeOptions } from './external-link-checker';
+import { isSameSite } from './crawl-filters';
 import { analyzeSitemap, discoverSitemapUrls } from './sitemap-analyzer';
 import type { AnalyzerDeps } from './sitemap-analyzer';
 import type { CrawlConfig, LinkHealthSummary, PostCrawlStage } from '../types/index';
@@ -89,6 +91,11 @@ export async function runPostCrawlChecks(
     const u = new URL(crawl?.startUrl ?? '');
     startOrigin = u.origin;
     startHost = u.hostname;
+    // The crawl moves with a start URL that redirects within its site, so the
+    // sitemap to compare against is the one on the origin it moved to.
+    u.hash = '';
+    const landing = getRedirectDestination(crawlId, u.toString());
+    if (landing && isSameSite(u.toString(), landing)) startOrigin = new URL(landing).origin;
   } catch { /* no usable start URL — sitemap stage is skipped */ }
 
   // A crawl of a private host (localhost, a LAN staging box) may probe private

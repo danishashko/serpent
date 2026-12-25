@@ -42,7 +42,7 @@ npx prebuild-install -r electron -t 35.7.5 --force    # before running or packag
 
 | Command | What it does |
 |---|---|
-| `npm test` | Vitest unit suites, 31 files under `src/test/*.test.ts`. Needs Node ABI 127. Green baseline: 466 tests. |
+| `npm test` | Vitest unit suites, 36 files under `src/test/*.test.ts`. Needs Node ABI 127. Green baseline: 539 tests. |
 | `npm run typecheck` | `tsc` over both projects (`tsconfig.main.json` + `tsconfig.json`). Both must be clean. |
 | `npm run dev` | Vite + `tsc --watch` + electronmon. Needs Electron ABI 133. |
 | `npm run build` | Renderer then main. |
@@ -60,7 +60,7 @@ Tests run serially on purpose (`pool: 'forks'`, `maxWorkers: 1`, `isolate: false
 - **`src/renderer/lib/ngrams.ts` is the Phrases tab's whole engine** (`computePhrases`, `phraseTexts`): pure, capped by a token budget, and it counts distinct pages by relying on each page's texts arriving together.
 - **`src/main/xlsx-writer.ts` writes XLSX with no dependency** (ZIP container + five XML parts via `zlib`). Every export path takes `ExportFormat` (`csv` | `json` | `xlsx`); a bulk XLSX export is one workbook with a sheet per category.
 - **`src/types/index.ts` is shared by main and renderer** and already carries runtime exports (`IPC`, `UNCRAWLABLE_REASON_LABELS`, `isHtmlPage`). It is the right home for a helper both processes need. There is no `src/shared/`.
-- **Two crawl engines with near-identical extraction blocks:** `src/main/crawler-local.ts` (axios + cheerio, manual redirect following, optional Electron headless render) and `src/main/crawler-brightdata.ts`. **A fix in one is owed to the other.** Only the pure cost helper is tested — `src/test/brightdata-cost.test.ts` covers `calculateBrightDataCost()`. The fetch and extraction path (`crawlPageBrightData`, `crawlPageBrightDataBrowser`, `buildResultFromHtml`) needs a live API token or CDP session and is covered by inspection and typecheck only.
+- **Two crawl engines with near-identical extraction blocks:** `src/main/crawler-local.ts` (axios + cheerio, manual redirect following, optional Electron headless render) and `src/main/crawler-brightdata.ts`. **A fix in one is owed to the other.** The rules for robots directives, canonicals, `<base href>`, charset, title count and visible text live once in `src/main/page-signals.ts`; change them there. Only the pure cost helper is tested — `src/test/brightdata-cost.test.ts` covers `calculateBrightDataCost()`. The fetch and extraction path (`crawlPageBrightData`, `crawlPageBrightDataBrowser`, `buildResultFromHtml`) needs a live API token or CDP session and is covered by inspection and typecheck only.
 - **The engines already diverge on the content-type check.** `crawler-local.ts` gates its extraction block on `html && isHTML`; `buildResultFromHtml()` in `crawler-brightdata.ts` gates on `if (html)` alone. `isHtmlPage()` still protects issue detection downstream, so the blast radius is small, but don't assume the two blocks are identical when you port a fix.
 
 ## Invariants that have already cost time

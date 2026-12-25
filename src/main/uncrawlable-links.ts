@@ -28,13 +28,15 @@ function isDeadHref(href: string | undefined): boolean {
 
 /**
  * Extract links that appear in the HTML but do not conform to crawlable-link
- * best practice. `pageUrl` is the page being parsed; `baseOrigin` its origin.
+ * best practice. `pageUrl` is the page being parsed; `baseOrigin` its origin;
+ * `base` what relative hrefs resolve against when the page sets a <base href>.
  */
 export function extractUncrawlableLinks(
   $: CheerioAPI,
   crawlId: string,
   pageUrl: string,
   baseOrigin: string,
+  base: string = pageUrl,
 ): LinkData[] {
   const out: LinkData[] = [];
 
@@ -49,7 +51,7 @@ export function extractUncrawlableLinks(
     // looking absolute URL that does not exist — so keep it verbatim.
     if (reason !== 'onclick_only') {
       try {
-        const resolved = new URL(rawHref, pageUrl);
+        const resolved = new URL(rawHref, base);
         if (resolved.protocol === 'http:' || resolved.protocol === 'https:') {
           resolved.hash = '';
           targetUrl = resolved.toString();

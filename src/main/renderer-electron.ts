@@ -11,6 +11,9 @@ import { DEFAULT_USER_AGENT, isSameAuthScope, type RenderedPage } from './crawle
 // executeJavaScript cannot see.
 const renderedHeaders = new Map<number, Record<string, string>>();
 
+// Redirects followed by each rendering window, in order.
+const renderedHops = new Map<number, { url: string; statusCode: number; redirectURL: string }[]>();
+
 // Host scope of the Basic-auth credentials attached to each rendering window.
 const renderAuthScopes = new Map<number, string>();
 let headerHookInstalled = false;
@@ -44,6 +47,13 @@ function installHeaderHook(): void {
         renderedHeaders.set(details.webContentsId, flat);
       }
       callback({});
+    });
+    session.defaultSession.webRequest.onBeforeRedirect((details) => {
+      if (details.resourceType === 'mainFrame' && typeof details.webContentsId === 'number') {
+        renderedHops.get(details.webContentsId)?.push({
+          url: details.url, statusCode: details.statusCode, redirectURL: details.redirectURL,
+        });
+      }
     });
   } catch {
     // session unavailable (tests / early startup) — headers stay uncaptured
@@ -79,6 +89,16 @@ export async function fetchRenderedPage(
   installHeaderHook();
   const wcId = win.webContents.id;
   if (config.authUser) renderAuthScopes.set(wcId, url);
+  renderedHops.set(wcId, []);
+
+  const redirectChain = (): RenderedPage['redirectChain'] => {
+    const hops = renderedHops.get(wcId) ?? [];
+    if (hops.length === 0) return [];
+    return [
+      ...hops.map(hop => ({ url: hop.url, statusCode: hop.statusCode })),
+      { url: hops[hops.length - 1].redirectURL, statusCode: statusCode || 200 },
+    ];
+  };
 
   try {
     // Phase 1: wait for the page to finish loading
@@ -151,7 +171,7 @@ export async function fetchRenderedPage(
       'document.documentElement.outerHTML'
     )) as string;
 
-    return { html, statusCode: statusCode || 200, responseTimeMs: Date.now() - startTime, headers: renderedHeaders.get(wcId) ?? null };
+    return { html, statusCode: statusCode || 200, responseTimeMs: Date.now() - startTime, headers: renderedHeaders.get(wcId) ?? null, redirectChain: redirectChain() };
   } catch (err) {
     // Even on timeout/error, try to grab whatever HTML rendered so far
     console.error(`[JS-RENDER] Error for ${url}:`, (err as Error).message);
@@ -160,13 +180,14 @@ export async function fetchRenderedPage(
         'document.documentElement.outerHTML'
       )) as string;
       if (partialHtml && partialHtml.length > 200) {
-        return { html: partialHtml, statusCode: statusCode || 200, responseTimeMs: Date.now() - startTime, headers: renderedHeaders.get(wcId) ?? null };
+        return { html: partialHtml, statusCode: statusCode || 200, responseTimeMs: Date.now() - startTime, headers: renderedHeaders.get(wcId) ?? null, redirectChain: redirectChain() };
       }
     } catch { /* window already destroyed or unreachable */ }
     return { html: '', statusCode: 0, responseTimeMs: Date.now() - startTime, headers: null };
   } finally {
     renderedHeaders.delete(wcId);
     renderAuthScopes.delete(wcId);
+    renderedHops.delete(wcId);
     if (!win.isDestroyed()) win.destroy();
   }
 }

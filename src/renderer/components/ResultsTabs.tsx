@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { PageData, LinkData, ImageData, SerpResultRow, RedirectData, HreflangData, CustomExtractionResult, IssueSeverity, IssueRecommendation, CrawlDiff, CrawlRecord, GEOScore, PerformanceScore, ReportConfig, DiscoverResult, ContentGap, PsiScore, UncrawlableReason, UNCRAWLABLE_REASON_LABELS, LlmsTxtResult, PluginInfo, isMissingAlt, isHtmlPage } from '../../types/index';
+import { landingPage } from '../lib/landing-page';
 import CrawlComparison from './CrawlComparison';
 import SiteMap from './SiteMap';
 import ExportModal from './ExportModal';
@@ -208,9 +209,12 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
   const [response, setResponse] = useState('all');
   useEffect(() => { setResponse('all'); }, [crawlId]);
   const siteLabel = useMemo(() => {
-    const host = pages[0]?.url.split('/')[2];
-    return pages.every(page => page.url.split('/')[2] === host)
-      ? host || pages[0]?.url : 'Multiple hosts';
+    // A start URL that redirects to another host is not a second site.
+    const landed = pages.filter(page => responseGroup(page.statusCode) !== 'redirect');
+    const sample = landed.length > 0 ? landed : pages;
+    const host = sample[0]?.url.split('/')[2];
+    return sample.every(page => page.url.split('/')[2] === host)
+      ? host || sample[0]?.url : 'Multiple hosts';
   }, [pages]);
   const totals = useMemo(() => {
     const counts: Record<string, number> = { all: pages.length, ok: 0, redirect: 0, failed: 0, offline: 0 };
@@ -1542,7 +1546,7 @@ export default function ResultsTabs({ pages, links, images, serpResults, redirec
                 onClick={async () => {
                   setLlmsTxtLoading(true);
                   try {
-                    const result = await window.api.llmsTxtAnalyze({ crawlId: crawlId ?? '', siteUrl: pages[0].url });
+                    const result = await window.api.llmsTxtAnalyze({ crawlId: crawlId ?? '', siteUrl: (landingPage(pages) ?? pages[0]).url });
                     if ('error' in result && result.error) {
                       showToast(result.error, 'error');
                     } else {
