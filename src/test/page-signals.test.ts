@@ -99,8 +99,10 @@ describe('visible text and titles', () => {
     expect(visibleText($)).toBe('one two unbroken three four');
   });
   it('handles very deep markup', () => {
-    expect(visibleText(load('<div>'.repeat(20000) + 'deep'))).toBe('deep');
-  });
+    // Deep enough to overflow a recursive walk. htmlparser2, because the default parser is slow at this depth.
+    const html = `<body>${'<div>'.repeat(12000)}deep</body>`;
+    expect(visibleText(cheerio.load(html, { xml: { xmlMode: false } }))).toBe('deep');
+  }, 30_000);
   it('does not count an svg title', () => {
     expect(countTitles(load('<title>Page</title><svg><title>Icon</title></svg>'))).toBe(1);
     expect(countTitles(load('<head><title>A</title><title>B</title></head>'))).toBe(2);
