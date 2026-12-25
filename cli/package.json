@@ -1,6 +1,6 @@
 {
   "name": "serpent-seo",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Free SEO crawler and technical SEO audit CLI. Check broken links, titles and indexability, then export JSON, CSV or XLSX.",
   "license": "MIT",
   "author": "Daniel Shashko",
