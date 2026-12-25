@@ -23,11 +23,19 @@ function scoreColor(score: number): string {
   return '#ef4444';
 }
 
-function buildExecutiveSummary(data: ReportData): string {
+/** Average as a coloured "72/100", or a plain "Not run" when there is nothing to average. */
+function averageScoreCard(scores: { overallScore: number }[], label: string): string {
+  const avg = scores.length ? Math.round(scores.reduce((sum, s) => sum + s.overallScore, 0) / scores.length) : null;
+  return `
+        <div class="stat-card">
+          <div class="stat-value" style="color:${avg === null ? '#94a3b8' : scoreColor(avg)}">${avg === null ? 'Not run' : `${avg}/100`}</div>
+          <div class="stat-label">${label}</div>
+        </div>`;
+}
+
+export function buildExecutiveSummary(data: ReportData): string {
   const { pages, geoScores, perfScores } = data;
   const totalPages = pages.length;
-  const avgGeo = geoScores.length ? Math.round(geoScores.reduce((s, g) => s + g.overallScore, 0) / geoScores.length) : 0;
-  const avgPerf = perfScores.length ? Math.round(perfScores.reduce((s, p) => s + p.overallScore, 0) / perfScores.length) : 0;
   // On-page content issues only make sense for pages that returned HTML (2xx).
   // Redirects (3xx) and errors (4xx/5xx) have no body, so excluding them keeps
   // "missing title/description" counts honest.
@@ -45,14 +53,8 @@ function buildExecutiveSummary(data: ReportData): string {
           <div class="stat-value">${totalPages}</div>
           <div class="stat-label">Pages Crawled</div>
         </div>
-        <div class="stat-card">
-          <div class="stat-value" style="color:${scoreColor(avgGeo)}">${avgGeo}/100</div>
-          <div class="stat-label">Avg GEO Score</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-value" style="color:${scoreColor(avgPerf)}">${avgPerf}/100</div>
-          <div class="stat-label">Avg Performance</div>
-        </div>
+        ${averageScoreCard(geoScores, 'Avg GEO Score')}
+        ${averageScoreCard(perfScores, 'Avg Performance')}
         <div class="stat-card">
           <div class="stat-value" style="color:${errPages > 0 ? '#ef4444' : '#10b981'}">${errPages}</div>
           <div class="stat-label">Error Pages</div>
