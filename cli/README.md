@@ -63,7 +63,7 @@ Use `--fail-on warning` to include warnings and critical issues. Without a thres
 | `--fail-on critical` or `--fail-on warning` | Set the CI threshold for `audit`. |
 | `--help` or `--version` | Show usage or the installed version. |
 
-The crawler follows links on the seed origin and respects robots.txt by default. The URL limit counts queued pages. Redirects, browser resources and post-crawl checks can send additional requests. Serpent keeps crawl data in memory until the process ends. Each run is independent of your desktop history.
+The crawler follows links on the seed origin and respects robots.txt by default. If the seed redirects to another address on the same site, such as from `example.com` to `www.example.com`, the crawl continues there. The URL limit counts queued pages. Redirects, browser resources and post-crawl checks can send additional requests. Serpent keeps crawl data in memory until the process ends. Each run is independent of your desktop history.
 
 ## Run from source
 
